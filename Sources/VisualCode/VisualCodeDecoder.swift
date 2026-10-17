@@ -296,6 +296,8 @@ public enum VisualCodeDecoder {
                 guard p.x.isFinite, p.y.isFinite, p.x >= -0.5, p.y >= -0.5, p.x < Double(image.width) - 0.5, p.y < Double(image.height) - 0.5
                 else { return nil }
                 let x = Int(p.x.rounded()), y = Int(p.y.rounded())
+                // Rounding can move a value that passed the check to the pixel just outside (-0.5 rounds to -1): check the integers too.
+                guard x >= 0, x < image.width, y >= 0, y < image.height else { return nil }
                 sum += Double(image.value(x: x, y: y))
             }
             return sum / Double(offsets.count)

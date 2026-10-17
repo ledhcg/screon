@@ -210,6 +210,8 @@ struct VisualCodeHostileTests {
             [.nan, 0, 0, 0, 1, 0, 0, 0],
             [1, 0, 0, 0, 1, 0, 1e-12, 1e-12],
             [1e19, 0, 1e19, 0, 1e19, 1e19, 0, 0],
+            [0, 0, -0.5, 0, 0, -0.5, 0, 0],  // every sample lands at -0.5, which rounds to -1
+            [0, 0, 63.4999, 0, 0, 63.4999, 0, 0],
         ]
         for transform in extremes {
             #expect(VisualCodeDecoder.read(image, geometry: .init(transform: transform, module: 8)) == nil)
