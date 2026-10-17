@@ -14,6 +14,7 @@ struct LauncherView: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(PhoneNavigation.self) private var phone: PhoneNavigation?
     @Environment(\.leaveAppMode) private var leaveAppMode
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var connection: AppModeConnection?
     @State private var query = ""
     @State private var showsSettings = false
@@ -52,7 +53,7 @@ struct LauncherView: View {
             }
         }
         .accessibilityIdentifier("launcher")
-        .sheet(isPresented: $showsSettings) { AppModePreferencesView() }
+        .sheet(isPresented: $showsSettings) { AppModePreferencesView().presentationSizing(.form) }
         .onAppear {
             if connection == nil { connection = registry.acquireConnection(computerID: computerID) }
         }
@@ -99,30 +100,24 @@ struct LauncherView: View {
         let listing = LauncherListing.build(
             directory: connection.directory, workspace: connection.workspace, badges: connection.newWindows.badges, query: query)
         let permissionHints = RemoteWindowOverlay.permissionHints(connection.helper)
-        return List {
-            if !permissionHints.isEmpty {
-                // Without these the Mac's windows can be neither listed nor streamed; say so instead of showing "0 windows".
-                Section {
-                    Label {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Screon Helper needs permission on the Mac").font(.headline)
-                            ForEach(permissionHints, id: \.self) { Text($0).font(.subheadline).foregroundStyle(.secondary) }
+        return Group {
+            // A wide window (iPad) shows the apps as a grid of icons, a narrow one (iPhone, a small Stage Manager window) as a list.
+            if sizeClass == .regular {
+                grid(listing, permissionHints: permissionHints, connection: connection)
+            } else {
+                List {
+                    if !permissionHints.isEmpty { Section { permissionBanner(permissionHints) } }
+                    ForEach(listing.sections, id: \.section) { section in
+                        Section(section.section.title) {
+                            ForEach(section.entries) { entry in
+                                row(entry, connection: connection)
+                            }
                         }
-                    } icon: {
-                        Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
-                    }
-                    .accessibilityIdentifier("launcher-permissions")
-                }
-            }
-            ForEach(listing.sections, id: \.section) { section in
-                Section(section.section.title) {
-                    ForEach(section.entries) { entry in
-                        row(entry, connection: connection)
                     }
                 }
+                .listStyle(.insetGrouped)
             }
         }
-        .listStyle(.insetGrouped)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search apps"))
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
@@ -142,6 +137,87 @@ struct LauncherView: View {
         }
         .onChange(of: connection.newWindows.toOpen) { _, _ in opener.openNewWindows(of: connection) }
         .accessibilityIdentifier("launcher-list")
+    }
+
+    /// Without these permissions the Mac's windows can be neither listed nor streamed; say so instead of showing "0 windows".
+    private func permissionBanner(_ hints: [String]) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Screon Helper needs permission on the Mac").font(.headline)
+                ForEach(hints, id: \.self) { Text($0).font(.subheadline).foregroundStyle(.secondary) }
+            }
+        } icon: {
+            Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
+        }
+        .accessibilityIdentifier("launcher-permissions")
+    }
+
+    private func grid(_ listing: LauncherListing, permissionHints: [String], connection: AppModeConnection) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                if !permissionHints.isEmpty {
+                    permissionBanner(permissionHints)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                }
+                ForEach(listing.sections, id: \.section) { section in
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(section.section.title).font(.title3.weight(.semibold))
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 120, maximum: 160), spacing: 12)], spacing: 12) {
+                            ForEach(section.entries) { entry in tile(entry, connection: connection) }
+                        }
+                    }
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: 1100)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Color(.systemGroupedBackground))
+    }
+
+    private func tile(_ entry: LauncherEntry, connection: AppModeConnection) -> some View {
+        Button {
+            opener.open(app: entry.app.bundleID, in: connection)
+        } label: {
+            VStack(spacing: 8) {
+                AppIconView(app: entry.app, store: connection.icons, scale: displayScale, points: 64)
+                    .overlay(alignment: .topTrailing) {
+                        if entry.badge > 0 {
+                            Text("\(entry.badge)")
+                                .font(.caption2.bold())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Theme.accent, in: Capsule())
+                                .offset(x: 8, y: -6)
+                                .accessibilityLabel(Text("\(entry.badge) new windows"))
+                        }
+                    }
+                Text(entry.app.name).font(.subheadline).lineLimit(1).foregroundStyle(.primary)
+                Text(entry.isRunning ? windowCountText(entry.windowCount) : " ")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        }
+        .buttonStyle(HapticPlainStyle())
+        .accessibilityIdentifier("app-row-\(entry.app.bundleID)")
+        .contextMenu { appMenu(entry, connection: connection) }
+    }
+
+    @ViewBuilder
+    private func appMenu(_ entry: LauncherEntry, connection: AppModeConnection) -> some View {
+        Button("Open", systemImage: "macwindow") { opener.open(app: entry.app.bundleID, in: connection) }
+        if entry.isRunning {
+            Button("Quit", systemImage: "power", role: .destructive) { connection.quitApp(bundleID: entry.app.bundleID) }
+        } else {
+            Button("Launch", systemImage: "play") { opener.open(app: entry.app.bundleID, in: connection) }
+        }
     }
 
     private func row(_ entry: LauncherEntry, connection: AppModeConnection) -> some View {
@@ -169,12 +245,10 @@ struct LauncherView: View {
             }
         }
         .accessibilityIdentifier("app-row-\(entry.app.bundleID)")
-        .contextMenu {
-            Button("Open", systemImage: "macwindow") { opener.open(app: entry.app.bundleID, in: connection) }
+        .contextMenu { appMenu(entry, connection: connection) }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if entry.isRunning {
-                Button("Quit", systemImage: "power", role: .destructive) { connection.quitApp(bundleID: entry.app.bundleID) }
-            } else {
-                Button("Launch", systemImage: "play") { opener.open(app: entry.app.bundleID, in: connection) }
+                Button(role: .destructive) { connection.quitApp(bundleID: entry.app.bundleID) } label: { Label("Quit", systemImage: "power") }
             }
         }
     }
@@ -198,7 +272,7 @@ struct AppIconView: View {
     let app: LinkAppInfo
     let store: AppIconStore
     let scale: Double
-    private let points: Double = 40
+    var points: Double = 40
 
     var body: some View {
         Group {
@@ -261,6 +335,7 @@ struct WindowSwitcherSheet: View {
     let current: WindowID?
     let phone: PhoneNavigation
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let items = WindowSwitcher.items(workspace: connection.workspace, current: current, bindings: connection.bindings, thisScene: nil)
@@ -276,14 +351,23 @@ struct WindowSwitcherSheet: View {
                         Button {
                             phone.show(item.id, in: connection, computerID: computerID)
                         } label: {
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(item.title.isEmpty ? item.appName : item.title).foregroundStyle(Theme.onChrome)
-                                    if !item.title.isEmpty { Text(item.appName).font(.caption).foregroundStyle(Theme.onChromeSecondary) }
+                            HStack(spacing: 12) {
+                                switcherIcon(for: item)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.title.isEmpty ? item.appName : item.title).foregroundStyle(Theme.onChrome).lineLimit(1)
+                                    if !item.title.isEmpty {
+                                        Text(item.appName).font(.caption).foregroundStyle(Theme.onChromeSecondary).lineLimit(1)
+                                    }
                                 }
-                                Spacer()
+                                Spacer(minLength: 8)
                                 if item.isCurrent { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
                             }
+                            .contentShape(Rectangle())
+                        }
+                        // A swipe never closes on its own: the button has to be tapped (a Mac window may hold unsaved work).
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) { close(item) } label: { Label("Close", systemImage: "xmark") }
+                                .accessibilityIdentifier("switcher-close-\(item.id.rawValue)")
                         }
                         .accessibilityIdentifier("switcher-window-\(item.id.rawValue)")
                     }
@@ -297,6 +381,23 @@ struct WindowSwitcherSheet: View {
         .chromeSheet()
         .presentationDetents([.medium, .large])
         .accessibilityIdentifier("window-switcher")
+    }
+
+    /// The icon of the window's app, from the same cache as the launcher (a placeholder until it arrives).
+    @ViewBuilder
+    private func switcherIcon(for item: WindowSwitcherItem) -> some View {
+        if let app = connection.workspace.app(bundleID: item.bundleID) {
+            AppIconView(app: app, store: connection.icons, scale: displayScale, points: 36)
+        } else {
+            RoundedRectangle(cornerRadius: 36 * Theme.Radius.tileRatio, style: .continuous).fill(.quaternary).frame(width: 36, height: 36)
+        }
+    }
+
+    /// Closes the Mac window (the app keeps running). When it is the one on screen, the iPhone goes back to the apps.
+    private func close(_ item: WindowSwitcherItem) {
+        Haptics.warning()
+        connection.command(.close, on: item.id)
+        if item.isCurrent { phone.showLauncher() }
     }
 }
 

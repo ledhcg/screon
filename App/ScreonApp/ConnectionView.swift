@@ -84,9 +84,9 @@ struct ConnectionView: View {
                     ToolbarItem(placement: .topBarTrailing) { AppPointerMenu().tint(.primary) }
                 }
             }
-            .sheet(isPresented: $showsNetworkSettings) { NetworkSettingsView() }
+            .sheet(isPresented: $showsNetworkSettings) { NetworkSettingsView().presentationSizing(.form) } // a form-sized sheet on iPad, full width on iPhone
             .modifier(AppModePairingSheet(computer: $pairingFor, model: model))
-            .sheet(item: $streamingFor) { computer in AppModeSettingsView(computer: computer, model: model) }
+            .sheet(item: $streamingFor) { computer in AppModeSettingsView(computer: computer, model: model).presentationSizing(.form) }
             .modifier(PhoneAppModeCover(computer: $phoneAppMode))
             .onAppear {
                 browser.start()
