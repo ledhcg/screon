@@ -1,27 +1,41 @@
 import SwiftUI
+import VisualCode
 
 /// The "Pair New iPad" window: a QR code (camera pairing) or instructions for "Pair Without Camera" (six digits).
 struct PairingView: View {
     let model: HelperModel
+    /// The frames of the animated code for the code on screen; empty when the message does not fit (then the standard code shows).
+    @State private var frames: [VisualCodeMatrix] = []
+    @State private var showsStandardCode = false
+    private var animated: Bool { !showsStandardCode && !frames.isEmpty }
+
+    private static func makeFrames(for link: String) -> [VisualCodeMatrix] {
+        (try? VisualCodeEncoder.frames(for: Data(link.utf8), sessionTag: .random(in: .min ... .max))) ?? []
+    }
 
     var body: some View {
         VStack(spacing: 14) {
             switch model.pairing {
             case .idle:
                 ProgressView()
-            case .qr(let image, _, let expiry):
+            case .qr(let image, let link, let expiry):
                 Text("Hold your iPhone or iPad up to the Mac").font(.title3.weight(.semibold)).multilineTextAlignment(.center)
                 Text("Open Screon, then align this code with the viewfinder.").font(.callout).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                PairingStage(converge: 0) {
-                    if let image {
+                PairingStage(converge: 0, tile: animated ? Color(white: 0.055) : .white, corner: animated ? 0.1 : 0.2) {
+                    if showsStandardCode, let image {
                         Image(nsImage: image)
                             .interpolation(.none)
                             .resizable()
                             .padding(12)
                             .accessibilityLabel(Text("Pairing code"))
+                    } else if !frames.isEmpty {
+                        VisualCodeView(frames: frames)
+                    } else if let image {
+                        Image(nsImage: image).interpolation(.none).resizable().padding(12)
                     }
                 }
+                .task(id: link) { frames = Self.makeFrames(for: link) }
                 Countdown(expiry: expiry)
                 AddressLine(model: model)
                 Text("The code works once. Your Mac will ask you to confirm with Touch ID or your password.")
@@ -52,6 +66,8 @@ struct PairingView: View {
                 if case .qr = model.pairing {
                     Button("Copy Link") { model.copyPairingLink() }
                         .help(Text("For an iPad that cannot scan: paste the link in Screon, Set up App Mode, Paste link."))
+                    Button(showsStandardCode ? "Show Animated Code" : "Show Standard QR Code") { showsStandardCode.toggle() }
+                        .help(Text("The standard QR code can be read by any camera app. The animated code is read by Screon."))
                     Button("New Code") { model.beginQRPairing() }
                 } else if case .failed = model.pairing {
                     Button("New Code") { model.beginQRPairing() }
@@ -74,6 +90,9 @@ struct PairingView: View {
 /// pairing succeeds (`converge` 1) the cloud draws in and turns green.
 private struct PairingStage<Content: View>: View {
     let converge: Double
+    var tile: Color = .white
+    /// Corner radius of the tile as a share of its side. The animated code needs a small one: its finder patterns sit near the corners.
+    var corner: Double = 0.2
     @ViewBuilder var content: Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -90,11 +109,11 @@ private struct PairingStage<Content: View>: View {
             TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
                 let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
                 ZStack {
-                    RoundedRectangle(cornerRadius: side * 0.2, style: .continuous)
-                        .fill(Color.white)
+                    RoundedRectangle(cornerRadius: side * corner, style: .continuous)
+                        .fill(tile)
                         .frame(width: side, height: side)
-                        .overlay(content.frame(width: side, height: side))
-                    RoundedRectangle(cornerRadius: side * 0.2 + 7, style: .continuous)
+                        .overlay(content.frame(width: side, height: side).clipShape(RoundedRectangle(cornerRadius: side * corner, style: .continuous)))
+                    RoundedRectangle(cornerRadius: side * corner + 7, style: .continuous)
                         .strokeBorder(
                             AngularGradient(
                                 colors: converge > 0.5 ? [.green, .mint, .green] : [.yellow, .orange, .yellow.opacity(0.3), .yellow],

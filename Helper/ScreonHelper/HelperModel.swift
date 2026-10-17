@@ -109,6 +109,7 @@ final class HelperModel {
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored private var permissionTask: Task<Void, Never>?
     @ObservationIgnored private var pairingTask: Task<Void, Never>?
+    @ObservationIgnored private var rotationTask: Task<Void, Never>?
     @ObservationIgnored private var pairingBaseline: Set<Data> = []
     @ObservationIgnored private var restarting = false
 
@@ -305,19 +306,43 @@ final class HelperModel {
 
     // MARK: Pairing
 
+    /// How long a code stays on screen before the Mac shows a new one. An older code still works until it expires (the server keeps up to
+    /// four), so an iPad that read one just before the change is not turned away.
+    static let codeRotation: TimeInterval = 60
+
     func beginQRPairing() {
         guard let server = listener?.server else { return }
         startPairing()
         pairing = .idle
         Task {
             do {
-                let payload = try await server.makePairingQRPayload(hostHints: HostHints.current())
-                let link = try payload.encoded()
-                pairing = .qr(image: QRCode.image(for: link), link: link, expiry: payload.expiry)
-                watchPairingExpiry(payload.expiry)
+                try await showNewCode(from: server)
             } catch {
                 log.error("could not create a pairing code: \(String(describing: error), privacy: .public)")
                 pairing = .failed
+            }
+        }
+    }
+
+    /// Issues a code and shows it. The window stays as it is: only the code changes.
+    private func showNewCode(from server: LinkServer) async throws {
+        let payload = try await server.makePairingQRPayload(hostHints: HostHints.current())
+        let link = try payload.encoded()
+        pairing = .qr(image: QRCode.image(for: link), link: link, expiry: payload.expiry)
+        watchPairingExpiry(payload.expiry)
+        rotateCode(after: Self.codeRotation)
+    }
+
+    /// While the code is on screen, a new one replaces it every `interval` seconds, so a code seen over a shoulder or in a photo goes
+    /// stale quickly, and a Mac left on the pairing window never shows a code that has expired.
+    private func rotateCode(after interval: TimeInterval) {
+        rotationTask?.cancel()
+        rotationTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(interval))
+            guard let self, !Task.isCancelled, case .qr = self.pairing, let server = self.listener?.server else { return }
+            do { try await self.showNewCode(from: server) } catch {
+                self.log.error("could not renew the pairing code: \(String(describing: error), privacy: .public)")
+                self.pairing = .failed
             }
         }
     }
@@ -351,6 +376,7 @@ final class HelperModel {
     }
 
     private func startPairing() {
+        rotationTask?.cancel()
         pairingBaseline = Set(pairedDevices.map(\.spkiHash))
         windows.show(id: WindowID.pairing, title: String(localized: "Pair a New iPad"), onClose: { [weak self] in self?.cancelPairing() }) {
             PairingView(model: self)
@@ -378,6 +404,7 @@ final class HelperModel {
     /// Closes the SAS window, burns the QR offers on screen and cancels approvals still waiting.
     func cancelPairing() {
         pairingTask?.cancel()
+        rotationTask?.cancel()
         pairing = .idle
         guard let server = listener?.server else { return }
         Task { await server.closePairingWindow() }

@@ -113,3 +113,7 @@
 
 "Hold your iPhone or iPad up to the Mac" = "Hãy đưa iPhone hoặc iPad của bạn lại gần Mac";
 "Open Screon, then align this code with the viewfinder." = "Mở Screon, rồi căn mã này vào khung ngắm.";
+
+"Show Animated Code" = "Hiện mã động";
+"Show Standard QR Code" = "Hiện mã QR chuẩn";
+"The standard QR code can be read by any camera app. The animated code is read by Screon." = "Mã QR chuẩn đọc được bằng mọi ứng dụng camera. Mã động chỉ Screon đọc được.";

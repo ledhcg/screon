@@ -2,6 +2,7 @@ import AVFoundation
 import ConnectionKit
 import SwiftUI
 import UIKit
+import VisualCode
 
 /// Where a pairing stands.
 @available(iOS 26, *)
@@ -325,6 +326,7 @@ private struct Viewfinder: View {
     let onCode: (String) -> Void
     let onUnavailable: () -> Void
     @State private var found = false
+    @State private var reading = false
     @State private var breathing = false
     @State private var sweeping = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -334,7 +336,7 @@ private struct Viewfinder: View {
             let side = min(proxy.size.width, proxy.size.height)
             let radius = side * 0.12
             ZStack {
-                QRScannerView(torchOn: torchOn, onCode: { text in
+                QRScannerView(torchOn: torchOn, onProgress: { value in if value > 0, !reading { withAnimation(.easeOut(duration: 0.25)) { reading = true } } }, onCode: { text in
                     guard !found else { return }
                     withAnimation(.spring(duration: 0.4, bounce: 0.3)) { found = true }
                     onCode(text)
@@ -353,7 +355,7 @@ private struct Viewfinder: View {
                         .allowsHitTesting(false)
                 }
                 ViewfinderCorners(radius: radius)
-                    .stroke(found ? Theme.online : .white, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .stroke(found ? Theme.online : (reading ? Theme.accent : .white), style: StrokeStyle(lineWidth: 5, lineCap: .round))
                     .scaleEffect(found ? 1.02 : (breathing ? 1.0 : 0.97))
                     .allowsHitTesting(false)
                 if found {
@@ -412,16 +414,74 @@ private struct Unchecked<Value>: @unchecked Sendable {
     let value: Value
 }
 
+/// Reads the animated pairing code the Mac shows: takes the luma plane of the camera's pictures a few times a second, decodes a frame
+/// from each and puts the frames together. Runs on its own queue, never on the main thread.
+final class VisualCodeCameraReader: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+    let queue = DispatchQueue(label: "app.screon.pairing.visual-code", qos: .userInitiated)
+    var onMessage: (@Sendable (String) -> Void)?
+    /// 0...1: how much of the message has been read. Any readable frame counts for a little, so the viewfinder can answer early.
+    var onProgress: (@Sendable (Double) -> Void)?
+    private var assembler = VisualCodeAssembler(confirmations: 2)
+    private var lastDecode: CFAbsoluteTime = 0
+    private var finished = false
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        let now = CFAbsoluteTimeGetCurrent()
+        guard !finished, now - lastDecode >= 0.07, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer),
+              let image = Self.luma(from: buffer) else { return }
+        lastDecode = now
+        guard let frame = VisualCodeDecoder.decode(image) else { return }
+        if let data = assembler.add(frame) {
+            // Only a Screon pairing link is passed on: anything else the camera could read is not ours.
+            guard let text = String(data: data, encoding: .utf8), text.hasPrefix("screon-pair:") else { return }
+            finished = true
+            onProgress?(1)
+            onMessage?(text)
+        } else if let progress = assembler.progress {
+            onProgress?(max(0.15, Double(progress.received) / Double(progress.total)))
+        }
+    }
+
+    /// The brightness plane, halved in each direction when the picture is large (a code is still readable at about 960 × 540).
+    static func luma(from buffer: CVPixelBuffer) -> LumaImage? {
+        guard CVPixelBufferGetPlaneCount(buffer) >= 1 else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) else { return nil }
+        let width = CVPixelBufferGetWidthOfPlane(buffer, 0), height = CVPixelBufferGetHeightOfPlane(buffer, 0)
+        let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        let factor = max(width, height) > 1600 ? 2 : 1
+        let outWidth = width / factor, outHeight = height / factor
+        guard outWidth > 0, outHeight > 0 else { return nil }
+        let source = base.assumingMemoryBound(to: UInt8.self)
+        var pixels = [UInt8](repeating: 0, count: outWidth * outHeight)
+        for y in 0..<outHeight {
+            for x in 0..<outWidth {
+                if factor == 1 {
+                    pixels[y * outWidth + x] = source[y * stride + x]
+                } else {
+                    let a = Int(source[2 * y * stride + 2 * x]), b = Int(source[2 * y * stride + 2 * x + 1])
+                    let c = Int(source[(2 * y + 1) * stride + 2 * x]), d = Int(source[(2 * y + 1) * stride + 2 * x + 1])
+                    pixels[y * outWidth + x] = UInt8((a + b + c + d) / 4)
+                }
+            }
+        }
+        return LumaImage(width: outWidth, height: outHeight, pixels: pixels)
+    }
+}
+
 /// Camera preview that reports the first QR code carrying a Screon pairing link.
 @available(iOS 26, *)
 struct QRScannerView: UIViewControllerRepresentable {
     var torchOn = false
+    var onProgress: (Double) -> Void = { _ in }
     let onCode: (String) -> Void
     let onUnavailable: () -> Void
 
     func makeUIViewController(context: Context) -> QRScannerController {
         let controller = QRScannerController()
         controller.onCode = onCode
+        controller.onProgress = onProgress
         controller.onUnavailable = onUnavailable
         return controller
     }
@@ -432,8 +492,10 @@ struct QRScannerView: UIViewControllerRepresentable {
 @available(iOS 26, *)
 final class QRScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     var onCode: ((String) -> Void)?
+    var onProgress: ((Double) -> Void)?
     var onUnavailable: (() -> Void)?
     private let session = AVCaptureSession()
+    private let reader = VisualCodeCameraReader()
     private var preview: AVCaptureVideoPreviewLayer?
     private var delivered = false
 
@@ -461,6 +523,14 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
         session.addOutput(output)
         output.setMetadataObjectsDelegate(self, queue: .main)
         output.metadataObjectTypes = [.qr]
+        // The animated code is read from the same pictures, next to the system's own QR reader.
+        let video = AVCaptureVideoDataOutput()
+        video.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange]
+        video.alwaysDiscardsLateVideoFrames = true
+        reader.onMessage = { [weak self] text in Task { @MainActor in self?.deliver(text) } }
+        reader.onProgress = { [weak self] value in Task { @MainActor in self?.onProgress?(value) } }
+        video.setSampleBufferDelegate(reader, queue: reader.queue)
+        if session.canAddOutput(video) { session.addOutput(video) }
         let layer = AVCaptureVideoPreviewLayer(session: session)
         layer.videoGravity = .resizeAspectFill
         layer.frame = view.bounds
@@ -498,11 +568,14 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
         let text = metadataObjects.compactMap { ($0 as? AVMetadataMachineReadableCodeObject)?.stringValue }
             .first { $0.hasPrefix("screon-pair:") }
         guard let text else { return }
-        MainActor.assumeIsolated {
-            guard !delivered else { return }
-            delivered = true
-            onCode?(text)
-        }
+        MainActor.assumeIsolated { deliver(text) }
+    }
+
+    /// The first pairing link read, from either reader, goes on; the rest are ignored.
+    private func deliver(_ text: String) {
+        guard !delivered else { return }
+        delivered = true
+        onCode?(text)
     }
 }
 
