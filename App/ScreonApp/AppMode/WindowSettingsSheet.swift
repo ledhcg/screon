@@ -102,7 +102,19 @@ struct RemoteMenuSheet: View {
             if isLoading {
                 ProgressView().controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                placeholder("No menu available")
+                VStack(spacing: 8) {
+                    Text("No menu available").foregroundStyle(Theme.onChromeSecondary)
+                    // The usual reason: the helper may not read this Mac app's menus until Accessibility is allowed on the Mac.
+                    if let connection = model.connection {
+                        ForEach(RemoteWindowOverlay.permissionHints(connection.helper), id: \.self) {
+                            Text($0).font(.footnote).foregroundStyle(Theme.onChromeSecondary)
+                        }
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityIdentifier("menu-empty")
             }
         } else {
             List { MenuLevel(entries: entries, bundleID: bundleID, model: model, close: { dismiss() }) }

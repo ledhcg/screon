@@ -84,8 +84,9 @@ enum LinkPairing {
         return LinkSecIdentity(try identityStore.secIdentity(label: identityLabel))
     }
 
-    /// What this iPad can do, so the helper picks codecs and surfaces it can show.
-    static var capabilities: LinkCapabilities { [.hevc, .h264, .ltr, .surfaces, .cursorShapes, .tablet] }
+    /// What this iPad can do, so the helper picks codecs and surfaces it can show. `.menus` must be offered: the helper ignores `menu.get`
+    /// and `menu.press` unless both sides negotiated it, which left the Menus sheet and the menu bar empty.
+    static var capabilities: LinkCapabilities { [.hevc, .h264, .ltr, .surfaces, .cursorShapes, .tablet, .menus] }
 
     /// `capabilities` plus what depends on the person's choices for this computer and on what this build can do: sound, files, rich
     /// clipboard types, and 10-bit video only when allowed.

@@ -10,6 +10,14 @@ import WindowKit
 /// App-level glue of App Mode. The decisions themselves are tested in the packages; these check the bridges the app adds.
 @Suite("App Mode glue")
 struct AppModeGlueTests {
+    /// The helper ignores `menu.get` and `menu.press` unless the iPad offered `menus`: without it the Menus sheet stayed empty forever.
+    @available(iOS 26, *)
+    @MainActor
+    @Test func theIPadOffersMenusToTheHelper() {
+        #expect(LinkPairing.capabilities.contains(.menus))
+        #expect(LinkPairing.capabilities(for: AppModeSettings()).contains(.menus))
+    }
+
     @Test func permanentLinkErrorsStopTheReconnectPolicy() {
         let permanent: [LinkSessionError] = [
             .notAuthorized, .pinMismatch, .versionMismatch(.remoteTooOld(remoteMax: 0)), .sessionReplaced, .approvalDenied,
