@@ -5,6 +5,7 @@
 - Pairing: new animated visual code, Screon's own format (`docs/visual-code.md`). The Mac shows the pairing link as dots on a dark plate,
   a few frames in turn, and Screon on the iPad or iPhone reads them with the camera (any angle, some tilt). The standard QR code stays
   as a fallback ("Show Standard QR Code") and the camera reads both. The Mac shows a new code every 60 seconds while the window is open.
+  The decoder refuses a picture that would map a cell to an infinite or huge position instead of trapping (test `extremeTransformsAreRefusedNotTrapped`).
 - Helper: the pairing window is dark and, like pairing an Apple Watch, shows the QR code in a glowing frame with a cloud of lights
   circling it; on success the cloud draws in, turns green and the frame shows a check mark. Reduce Motion stops the animation.
 - App Mode: the Menus button and the iPad menu bar were always empty because the iPad never offered the `menus` capability, so the
