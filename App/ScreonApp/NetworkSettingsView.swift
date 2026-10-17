@@ -10,6 +10,8 @@ struct NetworkSettingsView: View {
     private let tailnet = TailnetDirectory.shared
     @State private var token = ""
     @State private var tokenError: String?
+    @State private var isReplacing = false
+    @State private var revealsToken = false
 
     var body: some View {
         NavigationStack {
@@ -39,21 +41,48 @@ struct NetworkSettingsView: View {
                     Text("Screon detects Tailscale on this device by itself. When it is connected, Macs can be reached by their Tailscale address away from home, and on mobile data that address is tried first. Turn this off to use only the local network. Takes effect the next time you connect.")
                 }
                 Section {
-                    SecureField(tailnet.hasToken ? "Token saved" : "Tailscale API token", text: $token)
-                        .textContentType(.password)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.done)
-                        .onSubmit(saveToken)
-                        .accessibilityIdentifier("tailscale-token")
-                    if !token.isEmpty {
-                        Button("Save token", action: saveToken)
-                    }
-                    if tailnet.hasToken {
+                    if tailnet.hasToken && !isReplacing {
+                        // A saved token stays visible as a row (its last characters only), so it is clear it is there and what can be done.
+                        LabeledContent("Access token", value: tailnet.maskedToken ?? "")
+                            .accessibilityIdentifier("tailscale-token-saved")
                         LabeledContent("Devices", value: tailnetStatus)
                             .accessibilityIdentifier("tailnet-status")
-                        Button("Refresh now") { tailnet.refresh(force: true) }
+                        Button("Check token") { tailnet.refresh(force: true) }
+                            .disabled(tailnet.status == .loading)
+                            .accessibilityIdentifier("tailscale-token-check")
+                        Button("Replace token") { isReplacing = true }
+                            .accessibilityIdentifier("tailscale-token-replace")
                         Button("Remove token", role: .destructive) { removeToken() }
+                    } else {
+                        HStack {
+                            Group {
+                                if revealsToken {
+                                    TextField("Tailscale API token", text: $token)
+                                } else {
+                                    SecureField("Tailscale API token", text: $token)
+                                }
+                            }
+                            .textContentType(.password)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.done)
+                            .onSubmit(saveToken)
+                            .accessibilityIdentifier("tailscale-token")
+                            Button { revealsToken.toggle() } label: {
+                                Image(systemName: revealsToken ? "eye.slash" : "eye").foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(revealsToken ? "Hide token" : "Show token")
+                        }
+                        Button("Save token", action: saveToken)
+                            .disabled(token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .accessibilityIdentifier("tailscale-token-save")
+                        if isReplacing {
+                            Button("Cancel") {
+                                token = ""
+                                isReplacing = false
+                            }
+                        }
                     }
                     if let tokenError {
                         Text(tokenError).foregroundStyle(.red)
@@ -67,8 +96,17 @@ struct NetworkSettingsView: View {
             .navigationTitle("Network")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        // A token that was typed but not saved yet is saved now, so closing the sheet never throws it away.
+                        if !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { saveToken() }
+                        dismiss()
+                    }
+                }
             }
+        }
+        .onDisappear {
+            if !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { saveToken() }
         }
     }
 
@@ -89,6 +127,9 @@ struct NetworkSettingsView: View {
             try tailnet.setToken(token)
             token = ""
             tokenError = nil
+            isReplacing = false
+            revealsToken = false
+            Haptics.success()
         } catch {
             tokenError = String(localized: "Couldn't save: \(error.localizedDescription)")
         }

@@ -77,6 +77,12 @@ final class TailnetDirectory {
 
     var hasToken: Bool { status != .notConfigured }
 
+    /// The saved token with all but its last four characters hidden, for a row that shows it is there. `nil` without a token.
+    var maskedToken: String? {
+        guard let token = store.token(), !token.isEmpty else { return nil }
+        return "••••" + token.suffix(4)
+    }
+
     /// Saves the token (an empty one removes it) and reads the list at once.
     func setToken(_ token: String) throws {
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
