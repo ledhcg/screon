@@ -248,8 +248,17 @@ final class AppWindowView: MTKView, MTKViewDelegate, UIGestureRecognizerDelegate
     private func prepareFrame() {
         guard let stream, let renderer else { return }
         renderer.pull(from: stream.decoder)
-        if let layout = stream.layout, layout != lastLayout {
+        // The layout comes from the stream's config and the picture from the newest decoded frame: they travel separately, so after the
+        // Mac window changes size the new layout can arrive while the old picture is still the one on screen (or the reverse). Applying a
+        // layout to a picture of another size crops and magnifies it: only a layout whose coded size is the picture's size is taken, and
+        // until then the previous pair stays (a layout is also taken when there is none yet, so nothing waits for a picture forever).
+        let picture = renderer.frameSize
+        if let layout = stream.layout, layout != lastLayout,
+           lastLayout == nil || (Int(layout.codedSize.width) == picture.width && Int(layout.codedSize.height) == picture.height) {
+            let sizeChanged = lastLayout.map { $0.windowSize != layout.windowSize } ?? false
             lastLayout = layout
+            // A window of another size is a different picture: keeping the old zoom and pan would frame the wrong part of it.
+            if sizeChanged { geometry.reset() }
             geometry.updateRemoteSize(layout.codedSize)
             geometry.setSourceRect(layout.contentRect)
             switch fitMode {
@@ -268,7 +277,7 @@ final class AppWindowView: MTKView, MTKViewDelegate, UIGestureRecognizerDelegate
                 children[id] = nil
             }
         }
-        if let layout = stream.layout {
+        if let layout = lastLayout {
             renderer.children = children.values.map { child in
                 ChildSurface(
                     surface: child.surface,

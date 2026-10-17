@@ -146,6 +146,10 @@ final class RemoteWindowSceneModel {
     /// The area the window fills changed (points). A drag sends many of these; one `window.setFrame` leaves once it settles.
     func sceneSizeChanged(_ size: CGSize) {
         contentSize = size
+        // The one scene of an iPhone is a fixed screen, not a window the person drags: rotating it or showing a keyboard must not resize
+        // the Mac window (most Mac windows cannot be that narrow, and the picture would be rebuilt each time). "Resize the Mac window to
+        // fit" stays available by hand.
+        guard UIDevice.current.userInterfaceIdiom != .phone else { return }
         debouncer.observe(LinkSize(width: Double(size.width), height: Double(size.height)), at: Self.now)
         scheduleFrameSend()
     }
