@@ -492,3 +492,17 @@ Two functions decide which gesture does what, with default values already set:
 - `twoFingerPan(isZoomed:)`: a two-finger drag **scrolls** or **pans the viewport**. Default: scroll, unless zoomed.
 
 This is a core UX decision and only a real user can judge what feels right. Changing the returned value is enough; the tests will show which places depended on the old choice.
+
+## Menus, window layout, pairing look and tokens (Unreleased)
+
+Verified (`swift test`; iOS build for the simulator; Helper build for macOS; `ScreonAppTests` in the simulator):
+- The iPad offers the `menus` capability in `hello` (`AppModeGlueTests.theIPadOffersMenusToTheHelper`). Before, the helper ignored every menu request.
+- The Keychain tests of `ScreonAppTests` fail with status -34018 when the app is built with `CODE_SIGNING_ALLOWED=NO` (no entitlement); this is not caused by a code change.
+
+Not verified (nothing below has been looked at on an iPhone, an iPad or the Mac):
+- Whether the zoomed, cropped picture after a Mac window resize is gone. The cause found by reading the code is a stream layout applied to a
+  picture of another size; a real resize on an iPad and an iPhone is needed to confirm.
+- The Menus sheet and the menu bar against a real Mac app (needs Accessibility for the helper).
+- The camera screen of pairing (viewfinder, light, haptic, check mark), the grid launcher on iPad, the window sheet with icons and swipe to Close,
+  and the Tailscale token rows, in light and dark and on both device sizes.
+- The helper's pairing window (particle cloud, glowing frame): its look, its CPU use while animating, and that an iPhone still reads the code.

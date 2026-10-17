@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Helper: the pairing window is dark and, like pairing an Apple Watch, shows the QR code in a glowing frame with a cloud of lights
+  circling it; on success the cloud draws in, turns green and the frame shows a check mark. Reduce Motion stops the animation.
+- App Mode: the Menus button and the iPad menu bar were always empty because the iPad never offered the `menus` capability, so the
+  helper ignored every menu request. It is offered now.
+- App Mode: a Mac window that changes size no longer shows a zoomed, cropped picture (the stream layout is applied only to a picture of
+  the same size); on iPhone, rotating the device or showing the keyboard no longer resizes the Mac window.
+- App Mode: the window list sheet shows each app's icon, and a swipe to the left offers Close for a window (never closes on a full swipe).
+  Running apps in the launcher get a swipe to Quit.
+- App Mode launcher is a grid of icons in a wide window (iPad) and a list in a narrow one (iPhone); settings and pairing sheets are
+  form-sized on iPad.
+- Pairing: the camera fills the screen with a framed viewfinder (animated corners, sweeping line, light button, haptic and a check mark
+  when the code is read), with Scan / Paste / Code as a bar under it.
+- Network settings: a saved Tailscale token stays visible as a row (last four characters) with Check, Replace and Remove; a token typed
+  but not saved is saved when the sheet closes, and it can be shown while typing.
 - The "…" button of a session (Screen Sharing and App Mode) opens a bottom sheet instead of a system menu: icon and title on the left,
   the current value on the right (tap it for a menu of the other values), switches for on/off settings, and a full-width red
   Disconnect (App Mode: Close this window) button at the foot. The disconnect button of the toolbar and the sidebar is now a red

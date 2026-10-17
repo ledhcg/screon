@@ -288,3 +288,12 @@
 "Pinch and rotate" = "Chụm và xoay";
 "Zoom on iPad" = "Phóng to trên iPad";
 "Fingers scroll only with pencil" = "Ngón tay chỉ cuộn khi dùng bút";
+
+"Access token" = "Token truy cập";
+"Check token" = "Kiểm tra token";
+"Replace token" = "Thay token";
+"Hide token" = "Ẩn token";
+"Show token" = "Hiện token";
+"Light" = "Đèn";
+"Hold the iPhone or iPad so the code on the Mac is inside the frame." = "Hãy đưa iPhone hoặc iPad sao cho mã trên Mac nằm gọn trong khung.";
+"Open Screon Helper on “%@” and choose Pair a Device." = "Hãy mở Screon Helper trên “%@” và chọn Ghép nối thiết bị.";
