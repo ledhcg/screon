@@ -506,3 +506,13 @@ Not verified (nothing below has been looked at on an iPhone, an iPad or the Mac)
 - The camera screen of pairing (viewfinder, light, haptic, check mark), the grid launcher on iPad, the window sheet with icons and swipe to Close,
   and the Tailscale token rows, in light and dark and on both device sizes.
 - The helper's pairing window (particle cloud, glowing frame): its look, its CPU use while animating, and that an iPhone still reads the code.
+
+## Visual pairing code (Unreleased)
+
+Verified (`swift test`, `VisualCodeTests`, 20 tests): layout, encode and parse for 1 to 1344 bytes, refusal of malformed frames, assembling
+in any order, synthetic pictures (cell 6 to 14 px, quarter turns, tilt, blur, noise, uneven light), 40 random views at least 95 % read, hostile
+pictures. The Helper's own SwiftUI drawing (`VisualCodeView`) was rendered offscreen and decoded: 3 of 3 frames down to about 3.5 px per cell.
+The iOS app and the Helper build.
+
+Not verified: a real camera pointed at a real screen (moiré, auto exposure, brightness, hand shake), the animation's CPU use on the Mac,
+the rotation of the code every 60 seconds with a real iPad mid-scan, and the camera reader's CPU use and heat on an iPad.
