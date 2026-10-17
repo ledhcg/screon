@@ -201,6 +201,21 @@ struct VisualCodeHostileTests {
         #expect(VisualCodeDecoder.decode(image) == nil)
     }
 
+    /// A transform fitted to a hostile picture can map cells to infinity, NaN or numbers beyond `Int`: reading must refuse, not trap.
+    @Test func extremeTransformsAreRefusedNotTrapped() {
+        let image = LumaImage(width: 64, height: 64, pixels: [UInt8](repeating: 100, count: 64 * 64))!
+        let extremes: [[Double]] = [
+            [1e300, 0, 1e300, 0, 1e300, 1e300, 0, 0],
+            [.infinity, 0, 0, 0, 1, 0, 0, 0],
+            [.nan, 0, 0, 0, 1, 0, 0, 0],
+            [1, 0, 0, 0, 1, 0, 1e-12, 1e-12],
+            [1e19, 0, 1e19, 0, 1e19, 1e19, 0, 0],
+        ]
+        for transform in extremes {
+            #expect(VisualCodeDecoder.read(image, geometry: .init(transform: transform, module: 8)) == nil)
+        }
+    }
+
     @Test func aPictureCutThroughTheCodeIsSafe() throws {
         let matrix = try VisualCodeEncoder.frames(for: Data("hello".utf8), sessionTag: 4)[0]
         let full = Rasterizer.render(matrix, Rasterizer.upright(cell: 10))

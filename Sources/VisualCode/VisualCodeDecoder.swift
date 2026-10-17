@@ -291,8 +291,11 @@ public enum VisualCodeDecoder {
             var sum = 0.0
             for (du, dv) in offsets {
                 guard let p = map(h, Double(column) + 0.5 + du, Double(row) + 0.5 + dv) else { return nil }
+                // Check as numbers first: converting an infinite, NaN or huge value to Int traps, and a transform fitted to a hostile
+                // picture can produce any of them.
+                guard p.x.isFinite, p.y.isFinite, p.x >= -0.5, p.y >= -0.5, p.x < Double(image.width) - 0.5, p.y < Double(image.height) - 0.5
+                else { return nil }
                 let x = Int(p.x.rounded()), y = Int(p.y.rounded())
-                guard x >= 0, x < image.width, y >= 0, y < image.height else { return nil }
                 sum += Double(image.value(x: x, y: y))
             }
             return sum / Double(offsets.count)
