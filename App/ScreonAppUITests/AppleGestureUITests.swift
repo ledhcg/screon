@@ -9,7 +9,7 @@ final class AppleGestureUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment = [
-            "RFB_HOST": "127.0.0.1", "RFB_PORT": "5959", "RFB_PINCH_TO_MAC": "1", "RFB_SMOOTH_SCROLL": "1",
+            "RFB_HOST": TestServer.host, "RFB_PORT": "5959", "RFB_TOUCH_MODE": "direct", "RFB_TOOLBAR_COLLAPSED": "0", "RFB_PINCH_TO_MAC": "1", "RFB_SMOOTH_SCROLL": "1",
             "RFB_SIDEBAR": "hidden", "RFB_DEFAULTS_SUITE": "apple-gesture-ui-test",
         ]
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]

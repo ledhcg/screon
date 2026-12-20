@@ -15,7 +15,7 @@ final class DisplayModeUITests: XCTestCase {
 
     private func launch(suite: String) -> (XCUIApplication, XCUIElement) {
         let app = XCUIApplication()
-        app.launchEnvironment = ["RFB_HOST": "127.0.0.1", "RFB_PORT": "5959", "RFB_DEFAULTS_SUITE": suite]
+        app.launchEnvironment = ["RFB_HOST": TestServer.host, "RFB_PORT": "5959", "RFB_TOUCH_MODE": "direct", "RFB_TOOLBAR_COLLAPSED": "0", "RFB_DEFAULTS_SUITE": suite]
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let screen = app.descendants(matching: .any).matching(identifier: "screon").firstMatch

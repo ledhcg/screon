@@ -11,7 +11,7 @@ final class SidebarUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment = [
-            "RFB_HOST": "127.0.0.1", "RFB_PORT": "5959", "RFB_SIDEBAR": "leading", "RFB_DEFAULTS_SUITE": "sidebar-ui-test",
+            "RFB_HOST": TestServer.host, "RFB_PORT": "5959", "RFB_TOUCH_MODE": "direct", "RFB_TOOLBAR_COLLAPSED": "0", "RFB_SIDEBAR": "leading", "RFB_DEFAULTS_SUITE": "sidebar-ui-test",
         ]
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()

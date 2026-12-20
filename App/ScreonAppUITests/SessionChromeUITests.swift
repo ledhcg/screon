@@ -15,7 +15,7 @@ final class SessionChromeUITests: XCTestCase {
         let field = app.textFields["address-field"]
         XCTAssertTrue(field.waitForExistence(timeout: 15))
         field.tap()
-        field.typeText("127.0.0.1:5959\n") // no username: the fake server offers only "None", and an account login is never downgraded
+        field.typeText("\(TestServer.host):5959\n") // no username: the fake server offers only "None", and an account login is never downgraded
         XCTAssertTrue(app.secureTextFields["login-password"].waitForExistence(timeout: 10))
         typeIntoPassword(app, "unused-password\n") // the fake server does no authentication
         XCTAssertTrue(app.buttons["Keyboard"].waitForExistence(timeout: 30), "could not enter the session:\n\(app.debugDescription)")
@@ -84,7 +84,7 @@ final class SessionChromeUITests: XCTestCase {
         // Reconnect with the computer just saved (password in the Keychain; an unsigned simulator cannot save it, in which case use the manual typing path).
         let field = app.textFields["address-field"]
         field.tap()
-        field.typeText("127.0.0.1:5959\n") // no username: the fake server offers only "None", and an account login is never downgraded
+        field.typeText("\(TestServer.host):5959\n") // no username: the fake server offers only "None", and an account login is never downgraded
         XCTAssertTrue(app.secureTextFields["login-password"].waitForExistence(timeout: 10))
         typeIntoPassword(app, "x\n")
         XCTAssertTrue(app.buttons["Keyboard"].waitForExistence(timeout: 30))
@@ -103,7 +103,7 @@ final class ObserveModeUITests: XCTestCase {
     func testObserveModeSendsNothingButControlModeStillDoes() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchEnvironment = ["RFB_HOST": "127.0.0.1", "RFB_PORT": "5959"]
+        app.launchEnvironment = ["RFB_HOST": TestServer.host, "RFB_PORT": "5959", "RFB_TOUCH_MODE": "direct", "RFB_TOOLBAR_COLLAPSED": "0"]
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let screen = app.descendants(matching: .any).matching(identifier: "screon").firstMatch
@@ -153,7 +153,7 @@ final class QualityUITests: XCTestCase {
 
     private func launch(suite: String) -> (XCUIApplication, XCUIElement) {
         let app = XCUIApplication()
-        app.launchEnvironment = ["RFB_HOST": "127.0.0.1", "RFB_PORT": "5959", "RFB_DEFAULTS_SUITE": suite]
+        app.launchEnvironment = ["RFB_HOST": TestServer.host, "RFB_PORT": "5959", "RFB_TOUCH_MODE": "direct", "RFB_TOOLBAR_COLLAPSED": "0", "RFB_DEFAULTS_SUITE": suite]
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let screen = app.descendants(matching: .any).matching(identifier: "screon").firstMatch
