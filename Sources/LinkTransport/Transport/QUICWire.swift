@@ -90,6 +90,11 @@ final class QUICStream: LinkWireStream, @unchecked Sendable {
     }
 
     func abort() { connection.cancel() }
+
+    /// The QUIC stream id once the stream has carried data (bit 1 set: one-way). For tests.
+    var streamIdentifier: UInt64? {
+        (connection.metadata(definition: NWProtocolQUIC.definition) as? NWProtocolQUIC.Metadata)?.streamIdentifier
+    }
 }
 
 /// QUIC transport on Network.framework's classic API: an `NWConnectionGroup` over one QUIC connection.
@@ -265,8 +270,7 @@ final class QUICWire: LinkWire, @unchecked Sendable {
     /// Opens a stream and sends `preamble` as its first bytes. `openStream` is the only production caller; tests use this to
     /// send a malformed preamble.
     func openRawStream(preamble: Data, bidirectional: Bool, kind: LinkStreamKind) async throws -> QUICStream {
-        let options: NWProtocolQUIC.Options? = bidirectional ? nil : Self.oneWayOptions()
-        guard let connection = NWConnection(from: group, using: options) else { throw LinkWireError.notReady("cannot open stream") }
+        guard let connection = makeStreamConnection(bidirectional: bidirectional) else { throw LinkWireError.notReady("cannot open stream") }
         let started = OneShot<Void>()
         track(connection, onState: { state in
             switch state {
@@ -282,6 +286,29 @@ final class QUICWire: LinkWire, @unchecked Sendable {
         // A QUIC stream is invisible to the peer until the first byte is sent: send the preamble now.
         try await stream.write(preamble)
         return stream
+    }
+
+    /// Serialises the brief change of the shared QUIC options in `makeStreamConnection` (groups of one listener share them).
+    private static let streamOptionsLock = NSLock()
+
+    /// Creates the `NWConnection` for one new stream of `group`.
+    ///
+    /// A one-way stream needs options that come from the group itself: on macOS 15 and 26 a stream given newly made
+    /// `NWProtocolQUIC.Options` fails at once with ENETDOWN ("Network is down"), even with the group's exact settings, so no
+    /// input, window or audio stream could open there; macOS 27 accepts either (issue #7). The options `group.parameters`
+    /// returns are backed by the group's own, so the direction is set only while the connection is created (it is fixed then)
+    /// and put back right after.
+    private func makeStreamConnection(bidirectional: Bool) -> NWConnection? {
+        if bidirectional { return NWConnection(from: group, using: nil) }
+        guard let shared = group.parameters.defaultProtocolStack.transportProtocol as? NWProtocolQUIC.Options else {
+            return NWConnection(from: group, using: Self.oneWayOptions())
+        }
+        return Self.streamOptionsLock.withLock {
+            let previous = shared.direction
+            shared.direction = .unidirectional
+            defer { shared.direction = previous }
+            return NWConnection(from: group, using: shared)
+        }
     }
 
     func waitUntilClosed() async { _ = try? await closedGate.wait() }
