@@ -48,12 +48,15 @@ public actor CaptureEngine {
 
     private let system: any CaptureSystem
     private let tuning: Tuning
-    private let sleep: Sleep
+    /// `nil` (the default) sleeps with `Task.sleep`; tests pass a manual clock. Not a stored `{ try await Task.sleep(for: $0) }`:
+    /// calling that closure from a task cancelled while it slept aborted in `swift_task_dealloc` ("freed pointer was not the
+    /// last allocation") when built with Xcode 26.6 (issue #6), while the same `Task.sleep` called directly did not.
+    private let sleep: Sleep?
     private var subscriptions: [WindowID: Subscription] = [:]
     private var streamCount = 0
     private let log = Logger(subsystem: "com.screon.helper", category: "capture")
 
-    public init(system: any CaptureSystem, tuning: Tuning = Tuning(), sleep: @escaping Sleep = { try await Task.sleep(for: $0) }) {
+    public init(system: any CaptureSystem, tuning: Tuning = Tuning(), sleep: Sleep? = nil) {
         self.system = system; self.tuning = tuning; self.sleep = sleep
     }
 
@@ -206,7 +209,9 @@ public actor CaptureEngine {
         sub.debounceTask?.cancel()
         let generation = sub.generation
         sub.debounceTask = Task { [weak self, sleep, delay = tuning.resizeDebounce] in
-            do { try await sleep(delay) } catch { return }
+            do {
+                if let sleep { try await sleep(delay) } else { try await Task.sleep(for: delay) }
+            } catch { return }
             await self?.applyResize(native, window: window, generation: generation)
         }
     }
@@ -226,7 +231,9 @@ public actor CaptureEngine {
         sub.idleTask = Task { [weak self, sleep, timeout = tuning.idleTimeout] in
             while !Task.isCancelled {
                 guard let seen = await self?.frameCounter(window: window, generation: generation) else { return }
-                do { try await sleep(timeout) } catch { return }
+                do {
+                    if let sleep { try await sleep(timeout) } else { try await Task.sleep(for: timeout) }
+                } catch { return }
                 guard let self else { return }
                 if await self.idleTimerFired(window: window, generation: generation, seen: seen) { return }
             }
@@ -292,7 +299,10 @@ public actor CaptureEngine {
             sub.restartAttempts += 1
             let attempt = sub.restartAttempts
             sub.continuation.yield(.restarting(attempt: attempt))
-            do { try await sleep(tuning.restartBackoff * (1 << (attempt - 1))) } catch { return }
+            let backoff = tuning.restartBackoff * (1 << (attempt - 1))
+            do {
+                if let sleep { try await sleep(backoff) } else { try await Task.sleep(for: backoff) }
+            } catch { return }
             guard subscriptions[window] === sub, sub.generation == generation else { return }
             do {
                 sub.restartTask = nil

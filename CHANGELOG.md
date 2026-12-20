@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Helper: built with Xcode 26.6, the helper aborted ("freed pointer was not the last allocation") when a pending window resize was
+  cancelled, e.g. the iPad disconnected right after resizing a window. The stage and the capture engine now call `Task.sleep` directly
+  instead of through a stored default closure (issue #6). Releases built with Xcode 27 were not affected.
 - Screon Helper 0.3.1: the update check works. 0.3.0 shipped without the update public key, so it never checked; 0.3.1 embeds the
   key and reads a signed manifest from a fixed release (`helper-update`) instead of `releases/latest`, so releases of the iOS app
   no longer hide it. Install 0.3.1 by hand once; later versions are announced by the helper. `scripts/publish-helper-release.sh`
