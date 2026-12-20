@@ -26,6 +26,7 @@
 "Display" = "Hiển thị";
 "Do nothing" = "Không làm gì";
 "Down arrow" = "Mũi tên xuống";
+"Drag lock" = "Khoá kéo";
 "Enter a computer name or address." = "Nhập tên máy hoặc địa chỉ.";
 "Enter the name and password of a macOS account on this computer." = "Nhập tên và mật khẩu của một tài khoản macOS trên máy này.";
 "Examples: mac-mini.local, 192.168.1.5, or vnc://account@host:5900" = "Ví dụ: mac-mini.local, 192.168.1.5, hoặc vnc://tài-khoản@máy:5900";
@@ -33,11 +34,17 @@
 "Fill screen" = "Lấp đầy màn hình";
 "Fingers scroll only when using the pencil" = "Ngón tay chỉ cuộn khi dùng bút";
 "Fit to screen" = "Vừa màn hình";
+"Follow the pointer at screen edges" = "Màn hình đi theo con trỏ ở mép";
 "Forward Delete" = "Xóa tới";
 "Gestures on Mac" = "Cử chỉ trên Mac";
 "Get clipboard from Mac" = "Lấy clipboard từ Mac";
 "Held" = "Đang giữ";
 "Hide sidebar" = "Ẩn sidebar";
+"Hold %@" = "Giữ %@";
+"Hold key" = "Giữ phím";
+"Hold" = "Giữ";
+"Holding %@" = "Đang giữ %@";
+"Hold…" = "Giữ…";
 "Keyboard" = "Bàn phím";
 "Left arrow" = "Mũi tên trái";
 "Local Network access not granted" = "Chưa có quyền Mạng cục bộ";
@@ -56,6 +63,7 @@
 "Password" = "Mật khẩu";
 "Pencil double tap" = "Chạm hai lần lên bút";
 "Picture quality" = "Chất lượng hình";
+"Press the key to hold" = "Bấm phím cần giữ";
 "Re-enter password…" = "Nhập lại mật khẩu…";
 "Reconnecting…" = "Đang nối lại…";
 "Remember password in Keychain" = "Ghi nhớ mật khẩu trong Keychain";
@@ -76,6 +84,7 @@
 "Sticky for next action" = "Dính cho thao tác kế tiếp";
 "Sync" = "Đồng bộ";
 "Take control" = "Điều khiển";
+"Tap, then drag" = "Chạm rồi kéo";
 "The Mac needs a macOS account name. Leave it empty only if the computer uses a VNC password (weaker than an account login)." = "Mac cần tên tài khoản macOS. Chỉ để trống nếu máy dùng mật khẩu VNC (yếu hơn đăng nhập tài khoản).";
 "The password stays only in this device's Keychain and is not synced to iCloud.\n\n%@" = "Mật khẩu chỉ nằm trong Keychain của thiết bị này, không đồng bộ lên iCloud.\n\n%@";
 "The port must be a number from 1 to 65535." = "Cổng phải là số từ 1 đến 65535.";

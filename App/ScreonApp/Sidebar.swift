@@ -1,4 +1,5 @@
 import InputKit
+import SessionKit
 import SwiftUI
 import UIKit
 
@@ -6,9 +7,10 @@ import UIKit
 enum SidebarPosition: String, CaseIterable, Sendable {
     case leading, trailing, hidden
 
-    /// iPad: on the left like Sidecar. iPhone: hidden, because the screen is narrow and the extra-keys bar already has these keys.
-    @MainActor static var `default`: SidebarPosition {
-        UIDevice.current.userInterfaceIdiom == .pad ? .leading : .hidden
+    /// iPad: on the left like Sidecar. iPhone: hidden, because the screen is narrow and the extra-keys bar already has these keys. Mac: hidden,
+    /// it has a real keyboard.
+    static func `default`(for profile: DeviceProfile) -> SidebarPosition {
+        profile.showsSidebarByDefault ? .leading : .hidden
     }
 }
 

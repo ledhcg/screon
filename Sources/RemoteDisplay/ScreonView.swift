@@ -169,6 +169,13 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         NotificationCenter.default.addObserver(
             self, selector: #selector(releaseAllInput), name: UIApplication.willResignActiveNotification, object: nil
         )
+        // The on-screen keyboard covers the bottom of the view: treat that part as off screen so the Mac screen can be pushed up above it.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(keyboardFrameWillChange(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(keyboardWillHide(_:)), name: UIResponder.keyboardWillHideNotification, object: nil
+        )
     }
 
     // MARK: - Data from the session
@@ -226,6 +233,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     }
 
     fileprivate func displayLinkTick(_ link: CADisplayLink) {
+        if stepEdgeScroll(link) { idleTicks = 0 }
         if momentum.isActive {
             stepMomentum(link)
             idleTicks = 0
@@ -273,6 +281,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     public override func layoutSubviews() {
         super.layoutSubviews()
         geometry.updateViewSize(bounds.size)
+        updateObscuredInsets(revealPointer: false)
         geometryChanged()
         let size = pixelSize
         if size != lastReportedPixelSize, size.width > 0, size.height > 0 {
@@ -307,11 +316,9 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         geometryDelegate?.screonView(self, didChangeGeometry: geometry)
     }
 
-    /// The viewport is smaller than the content in at least one dimension, so it can be dragged to see the hidden part.
-    private var isZoomed: Bool {
-        let content = geometry.contentRect
-        return content.width > bounds.width + 0.5 || content.height > bounds.height + 0.5
-    }
+    /// The visible part is smaller than the content in at least one dimension (zoomed in, or the keyboard covers part of it), so it can be
+    /// dragged to see the hidden part.
+    private var isZoomed: Bool { geometry.isScrollable }
 
     // MARK: - Touch gestures
 
@@ -333,20 +340,137 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
             return
         }
         let output = touchMapper.handle(event, in: geometry, isZoomed: isZoomed)
-        if !output.messages.isEmpty {
-            onInput?(output.messages)
-            requestFrame() // the cursor may have moved
-            // A modifier latched once (tapping ⌘ on the sidebar or accessory bar) applies to ONE action only: previously it was released only after
-            // a key, so after a ⌘-click it stayed down and the next typed key became an unintended ⌘ combination. A locked modifier stays.
-            if PointerActions.completesAButtonAction(output.messages, previousButtons: &lastSentButtons) {
-                let release = modifierKeys.actionCompleted()
-                if !release.isEmpty { onInput?(release) }
-            }
-        }
+        sendPointer(output.messages)
         if let pan = output.viewportPan {
             geometry.pan(by: pan)
             geometryChanged()
         }
+    }
+
+    /// Sends mouse messages produced by `touchMapper`, then does what follows a pointer change: redraw the cursor, release a modifier latched
+    /// for one action, follow the pointer to the edge, and report a drag lock that ended.
+    private func sendPointer(_ messages: [ClientMessage]) {
+        defer { reportDragLock() }
+        guard !messages.isEmpty else { return }
+        onInput?(messages)
+        requestFrame() // the cursor may have moved
+        // A modifier latched once (tapping ⌘ on the sidebar or accessory bar) applies to ONE action only: previously it was released only after
+        // a key, so after a ⌘-click it stayed down and the next typed key became an unintended ⌘ combination. A locked modifier stays.
+        if PointerActions.completesAButtonAction(messages, previousButtons: &lastSentButtons) {
+            let release = modifierKeys.actionCompleted()
+            if !release.isEmpty { onInput?(release) }
+        }
+        // Trackpad mode moves the pointer relatively, so it can walk off the visible part: slide the Mac screen along with it.
+        // (Direct touch keeps the pointer under the finger; there the edge scrolling of `stepEdgeScroll` takes over during a drag.)
+        if touchPolicy.mode == .trackpad { revealPointer() }
+    }
+
+    // MARK: - Following the pointer
+
+    /// Slide the Mac screen so the pointer stays visible when it nears an edge (trackpad mode, keyboard opening) and scroll by itself
+    /// while dragging against an edge (direct touch, pencil, mouse). Off: the viewport moves only when the user pans it.
+    public var followsPointerAtEdges = true {
+        didSet { if !followsPointerAtEdges { edgeDrag = nil } }
+    }
+
+    /// How close (points) the pointer may come to an edge of the visible part before the Mac screen slides along.
+    public var edgeFollowMargin = 48.0
+
+    /// Brings the pointer inside the visible part, at least `edgeFollowMargin` from its edges.
+    private func revealPointer() {
+        guard followsPointerAtEdges, touchMapper.hasPointer, geometry.isScrollable else { return }
+        if geometry.reveal(remotePixel: touchMapper.pointer, margin: edgeFollowMargin) { geometryChanged() }
+    }
+
+    /// An absolute drag in progress: where the finger (pencil, mouse) rests, and the event that moves the Mac pointer to a viewport point.
+    private struct EdgeDrag {
+        var location: CGPoint
+        var event: @MainActor (CGPoint) -> TouchEvent
+    }
+
+    private var edgeDrag: EdgeDrag? {
+        didSet {
+            if edgeDrag == nil { lastEdgeTick = nil } else { requestFrame() } // wake the display link to start scrolling
+        }
+    }
+
+    private var lastEdgeTick: CFTimeInterval?
+
+    private func trackEdgeDrag(at location: CGPoint, phase: GesturePhase, event: @escaping @MainActor (CGPoint) -> TouchEvent) {
+        guard followsPointerAtEdges, phase != .ended else {
+            edgeDrag = nil
+            return
+        }
+        edgeDrag = EdgeDrag(location: location, event: event)
+    }
+
+    /// One step of edge scrolling. Returns `true` while it is scrolling (keeps the display link awake).
+    private func stepEdgeScroll(_ link: CADisplayLink) -> Bool {
+        guard let drag = edgeDrag, acceptsRemoteInput, geometry.isScrollable else {
+            lastEdgeTick = nil
+            return false
+        }
+        let velocity = EdgeAutoScroll.velocity(at: drag.location, in: geometry.visibleRect)
+        guard velocity != .zero else {
+            lastEdgeTick = nil
+            return false
+        }
+        // Clamp the step: after a pause (the link was asleep) the first step must not jump.
+        let seconds = min(lastEdgeTick.map { link.targetTimestamp - $0 } ?? link.duration, 1.0 / 20)
+        lastEdgeTick = link.targetTimestamp
+        let before = geometry.contentRect.origin
+        geometry.pan(by: CGPoint(x: velocity.x * seconds, y: velocity.y * seconds))
+        guard geometry.contentRect.origin != before else { return false } // already at the edge of the Mac screen
+        geometryChanged()
+        // The finger did not move but the Mac screen under it did: carry the pointer (and the dragged item) along.
+        dispatch(drag.event(drag.location))
+        return true
+    }
+
+    // MARK: - Keyboard avoidance
+
+    /// The on-screen keyboard's frame in screen coordinates, `nil` while it is hidden.
+    private var keyboardFrameInScreen: CGRect?
+
+    /// Controls floating just above the keyboard (the extra-keys bar), in window coordinates. While the keyboard is up they count as covering
+    /// the Mac screen too, so the line being typed lands above them, not behind them.
+    public var keyboardAccessoryFrames: [CGRect] = [] {
+        didSet { if oldValue != keyboardAccessoryFrames { updateObscuredInsets(revealPointer: false) } }
+    }
+
+    @objc private func keyboardFrameWillChange(_ notification: Notification) {
+        guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        keyboardFrameInScreen = frame
+        updateObscuredInsets(revealPointer: true)
+    }
+
+    @objc private func keyboardWillHide(_ notification: Notification) {
+        keyboardFrameInScreen = nil
+        updateObscuredInsets(revealPointer: false)
+    }
+
+    /// Recomputes how much of the bottom the keyboard (and what floats above it) covers. When the keyboard just opened, also brings the
+    /// pointer above it: the user usually just clicked the text field they are about to type in.
+    private func updateObscuredInsets(revealPointer reveal: Bool) {
+        var bottom = 0.0
+        if let keyboard = keyboardFrameInScreen, let window, !keyboard.isEmpty {
+            let inView = window.screen.coordinateSpace.convert(keyboard, to: self)
+            // A floating or split iPad keyboard, or one on another screen, does not cover the bottom edge: ignore it.
+            if inView.maxY >= bounds.maxY - 1, inView.minY < bounds.maxY, inView.intersects(bounds) {
+                var top = inView.minY
+                for frame in keyboardAccessoryFrames where !frame.isEmpty {
+                    let accessory = convert(frame, from: nil)
+                    if accessory.maxY > top - 44, accessory.minY < top { top = accessory.minY }
+                }
+                bottom = max(0, bounds.maxY - top)
+            }
+        }
+        let insets = ViewportGeometry.Insets(bottom: bottom)
+        guard insets != geometry.obscuredInsets else { return }
+        let opened = insets.bottom > geometry.obscuredInsets.bottom
+        geometry.updateObscuredInsets(insets)
+        if reveal, opened { revealPointer() }
+        geometryChanged()
     }
 
     /// Mouse buttons (left, middle, right) last sent, to know when a click or a drag has just finished.
@@ -362,30 +486,163 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
 
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
         guard !limitsFingers else { return }
+        let location = recognizer.location(in: self)
+        if usesTapDrag {
+            // The click waits a moment: the finger may come back down to drag (see `TapDragRecognizer`).
+            sendClicks(tapDrag.tap(at: location, time: CACurrentMediaTime()))
+            scheduleTapDragExpiry()
+            return
+        }
         // Two consecutive taps are two clicks; macOS recognizes a double click by time and position itself.
-        dispatch(.tap(recognizer.location(in: self), count: 1))
+        dispatch(.tap(location, count: 1))
     }
 
     @objc private func handleTwoFingerTap(_ recognizer: UITapGestureRecognizer) {
         guard !limitsFingers else { return }
+        flushTapDrag()
         dispatch(.twoFingerTap(recognizer.location(in: self)))
     }
 
     @objc private func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
         guard !limitsFingers else { return }
-        dispatch(.longPress(recognizer.location(in: self), phase(of: recognizer)))
+        let location = recognizer.location(in: self)
+        let phase = phase(of: recognizer)
+        // Tap, then touch and hold: the same intent as tap-then-drag. Taking it over keeps the held-back click from turning the press into a
+        // double click. Any other long press first sends a click still owed.
+        switch phase {
+        case .began: if tapDrag.dragBegan() == nil { flushTapDrag() }
+        case .ended: _ = tapDrag.dragEnded()
+        case .changed: break
+        }
+        dispatch(.longPress(location, phase))
+        // Direct touch: the pointer is under the finger, so dragging against an edge scrolls the Mac screen along.
+        if touchPolicy.mode == .directTouch {
+            trackEdgeDrag(at: location, phase: phase) { .longPress($0, .changed) }
+        }
     }
 
     @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
         let translation = recognizer.translation(in: self)
         recognizer.setTranslation(.zero, in: self) // send the incremental distance, not a running total
         let location = recognizer.location(in: self)
+        let phase = phase(of: recognizer)
         if limitsFingers {
             // Pencil has been used and "fingers only scroll" is chosen: a one-finger drag scrolls (or pans the viewport when zoomed), like Sidecar.
-            dispatch(.twoFingerPan(location: location, translation: translation, phase(of: recognizer)))
+            dispatch(.twoFingerPan(location: location, translation: translation, phase))
             return
         }
-        dispatch(.pan(location: location, translation: translation, phase(of: recognizer)))
+        // Tap, then drag: press where the finger came back down and drag with the button held, released when the finger lifts.
+        if phase == .began, let start = tapDrag.dragBegan() {
+            dispatch(.longPress(start, .began))
+            dispatch(.longPress(location, .changed))
+            return
+        }
+        if tapDrag.isDragging {
+            if phase == .ended {
+                _ = tapDrag.dragEnded()
+                dispatch(.longPress(location, .ended))
+            } else {
+                dispatch(.longPress(location, .changed))
+            }
+            return
+        }
+        dispatch(.pan(location: location, translation: translation, phase))
+        if touchPolicy.mode == .directTouch, touchMapper.isDragLocked {
+            trackEdgeDrag(at: location, phase: phase) { .pan(location: $0, translation: .zero, .changed) }
+        }
+    }
+
+    // MARK: Tap, then drag
+
+    /// "Tap, then drag" (trackpad mode only): taps wait `TapDragRecognizer.window` before clicking, so a quick touch-and-move after a
+    /// tap becomes a drag instead of a double click. Direct touch drags with press-and-hold instead, with no delay on taps.
+    public var tapToDrag = false {
+        didSet { if !tapToDrag { flushTapDrag() } }
+    }
+
+    private var tapDrag = TapDragRecognizer()
+
+    /// Seconds a tap waits for the finger to come back and drag (`TapDragRecognizer.window`).
+    public var tapToDragWindow: Double {
+        get { tapDrag.window }
+        set { tapDrag.window = newValue }
+    }
+    private var tapDragTask: Task<Void, Never>?
+    /// Fingers currently on the glass (not pencil, not mouse), to know whether an armed tap-then-drag is still waiting for its finger.
+    private var fingerTouches: Set<ObjectIdentifier> = []
+
+    private var usesTapDrag: Bool {
+        tapToDrag && touchPolicy.mode == .trackpad && acceptsRemoteInput && !limitsFingers && !touchMapper.isDragLocked
+    }
+
+    private func sendClicks(_ points: [CGPoint]) {
+        for point in points { dispatch(.tap(point, count: 1)) }
+    }
+
+    /// Sends a click still held back, before another gesture's events, so the Mac sees them in the order they happened.
+    private func flushTapDrag() {
+        sendClicks(tapDrag.flush())
+        tapDragTask?.cancel()
+        tapDragTask = nil
+    }
+
+    /// Checks again when the held-back click falls due (or shortly after the last finger lifts).
+    private func scheduleTapDragExpiry(after delay: Double? = nil) {
+        tapDragTask?.cancel()
+        tapDragTask = nil
+        guard tapDrag.isBusy else { return }
+        let wait = delay ?? max(0, (tapDrag.deadline ?? CACurrentMediaTime()) - CACurrentMediaTime())
+        tapDragTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, let self else { return }
+            self.sendClicks(self.tapDrag.expire(at: CACurrentMediaTime(), isTouching: !self.fingerTouches.isEmpty))
+            if self.tapDrag.deadline != nil { self.scheduleTapDragExpiry() }
+        }
+    }
+
+    public override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        fingersLifted(touches)
+        super.touchesEnded(touches, with: event)
+    }
+
+    public override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        fingersLifted(touches)
+        super.touchesCancelled(touches, with: event)
+    }
+
+    private func fingersLifted(_ touches: Set<UITouch>) {
+        for touch in touches { fingerTouches.remove(ObjectIdentifier(touch)) }
+        // Give the tap recognizer a moment to report the lift first (it turns an armed touch into a double click).
+        if fingerTouches.isEmpty, tapDrag.isBusy, tapDrag.deadline == nil { scheduleTapDragExpiry(after: 0.08) }
+    }
+
+    // MARK: Drag lock ("click to drag")
+
+    /// Called when the drag lock turns on or off, including when a tap drops the dragged item or input is released.
+    public var onDragLockChange: ((Bool) -> Void)?
+    private var reportedDragLock = false
+
+    public var isDragLocked: Bool { touchMapper.isDragLocked }
+
+    /// Presses (locks) or releases the left mouse button. While locked, every one-finger swipe moves the pointer with the button held;
+    /// a tap drops.
+    public func setDragLocked(_ locked: Bool) {
+        guard acceptsRemoteInput, locked != touchMapper.isDragLocked else { return }
+        flushTapDrag()
+        if locked {
+            sendPointer(touchMapper.beginDragLock(in: geometry))
+        } else {
+            edgeDrag = nil
+            sendPointer(touchMapper.endDragLock())
+        }
+    }
+
+    private func reportDragLock() {
+        let locked = touchMapper.isDragLocked
+        guard locked != reportedDragLock else { return }
+        reportedDragLock = locked
+        if !locked { edgeDrag = nil }
+        onDragLockChange?(locked)
     }
 
     // MARK: Apple Pencil, iPad mouse and trackpad
@@ -406,6 +663,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     @objc private func handlePencil(_ recognizer: UILongPressGestureRecognizer) {
         hasSeenPencil = true
         stopMomentum()
+        if recognizer.state == .began { flushTapDrag() }
         let point = recognizer.location(in: self)
         let time = CACurrentMediaTime()
         let actions: [PencilAction] = switch recognizer.state {
@@ -415,11 +673,22 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         default: pencil.cancelled()
         }
         for action in actions { dispatch(.pencil(action)) }
+        // The pencil is absolute: dragging it against an edge scrolls the Mac screen along.
+        let dragging = actions.contains { if case .move = $0 { true } else { false } }
+        if dragging, recognizer.state == .changed {
+            trackEdgeDrag(at: point, phase: .changed) { .pencil(.move($0)) }
+        } else if !actions.isEmpty || recognizer.state != .changed {
+            edgeDrag = nil
+        }
     }
 
     @objc private func handleMouseButton(_ recognizer: UILongPressGestureRecognizer) {
         stopMomentum()
-        dispatch(.mouseButton(recognizer.location(in: self), .primary, phase(of: recognizer)))
+        let location = recognizer.location(in: self)
+        let phase = phase(of: recognizer)
+        if phase == .began { flushTapDrag() }
+        dispatch(.mouseButton(location, .primary, phase))
+        trackEdgeDrag(at: location, phase: phase) { .mouseButton($0, .primary, .changed) }
     }
 
     @objc private func handleSecondaryClick(_ recognizer: UITapGestureRecognizer) {
@@ -459,7 +728,10 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         recognizer.setTranslation(.zero, in: self)
         let location = recognizer.location(in: self)
         let phase = phase(of: recognizer)
-        if phase == .began { stopMomentum() }
+        if phase == .began {
+            stopMomentum()
+            flushTapDrag()
+        }
         if isSendingMacGesture {
             // Pinching/rotating on the Mac: a real trackpad does not scroll and pinch at once. Close the open scroll (if any) then ignore.
             if scrollOpen { dispatch(.twoFingerPan(location: location, translation: .zero, .ended)) }
@@ -639,6 +911,18 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     public override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         reclaimKeyboardFocus()
         stopMomentum() // touching again stops immediately, like scrolling on a trackpad
+        let fingers = touches.filter { $0.type == .direct }
+        for touch in fingers { fingerTouches.insert(ObjectIdentifier(touch)) }
+        if tapDrag.isBusy, !fingers.isEmpty {
+            if fingerTouches.count == 1, let touch = fingers.first {
+                // The finger came back after a tap: maybe the start of a drag (it stays armed until it moves, taps or lifts).
+                sendClicks(tapDrag.touchDown(at: touch.location(in: self), time: touch.timestamp))
+                tapDragTask?.cancel()
+                tapDragTask = nil
+            } else {
+                flushTapDrag() // two fingers: scrolling or zooming, not a drag
+            }
+        }
         super.touchesBegan(touches, with: event)
     }
 
@@ -710,9 +994,34 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     /// Releases every held key and mouse button. Call on backgrounding, focus loss or disconnect.
     @objc public func releaseAllInput() {
         momentum.stop()
-        let messages = keyboard.releaseAll() + modifierKeys.releaseAll() + touchMapper.releaseAll()
+        tapDrag.reset()
+        tapDragTask?.cancel()
+        edgeDrag = nil
+        let messages = keyboard.releaseAll() + keyHold.releaseAll() + modifierKeys.releaseAll() + touchMapper.releaseAll()
         updateKeyRepeat()
         if !messages.isEmpty { onInput?(messages) }
+        reportDragLock()
+    }
+
+    // MARK: Hold a key
+
+    /// The Hold button of the extra-keys bar (see `KeyHold`). Changes are reported through `onKeyHoldChange`.
+    public private(set) var keyHold = KeyHold() {
+        didSet { if oldValue != keyHold { onKeyHoldChange?(keyHold.state) } }
+    }
+
+    public var onKeyHoldChange: ((KeyHold.State) -> Void)?
+
+    /// Hold button tapped: wait for the key to hold, or release the held key.
+    public func toggleKeyHold() {
+        let messages = keyHold.toggle()
+        if !messages.isEmpty { onInput?(messages) }
+    }
+
+    /// Sends a key tap, or holds it down instead when Hold is waiting for a key.
+    private func sendKey(_ messages: [ClientMessage], label: String) {
+        let outgoing = keyHold.capture(messages, label: label) ?? messages
+        onInput?(outgoing + modifierKeys.actionCompleted())
     }
 
     // MARK: Modifier keys (sidebar, accessory bar)
@@ -753,7 +1062,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
 
     /// Press a key on the accessory bar or sidebar. A modifier latched once is released right after.
     public func press(_ key: VirtualKey) {
-        onInput?(key.tap + modifierKeys.actionCompleted())
+        sendKey(key.tap, label: key.symbol)
     }
 
     /// ⌘ plus a letter (the sidebar's Undo button is ⌘Z). Do not press ⌘ again if it is held or locked: the second release would make
@@ -771,11 +1080,11 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     public func insertText(_ text: String) {
         let typed = KeyboardState.typing(text)
         guard !typed.isEmpty else { return }
-        onInput?(typed + modifierKeys.actionCompleted()) // a latched Ctrl/Cmd applies only to this character
+        sendKey(typed, label: KeyHold.label(forTyped: text)) // a latched Ctrl/Cmd applies only to this character
     }
 
     public func deleteBackward() {
-        onInput?([.keyEvent(isDown: true, keysym: 0xFF08), .keyEvent(isDown: false, keysym: 0xFF08)] + modifierKeys.actionCompleted()) // Backspace
+        sendKey([.keyEvent(isDown: true, keysym: 0xFF08), .keyEvent(isDown: false, keysym: 0xFF08)], label: KeyHold.backspaceLabel) // Backspace
     }
 
     // Turn off autocorrect and autocapitalization: text goes straight to the Mac, which is where it gets processed.
