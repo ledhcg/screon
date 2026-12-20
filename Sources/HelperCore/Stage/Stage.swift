@@ -33,7 +33,10 @@ public actor Stage {
     private let debounce: Duration
     private let gap: Double
     private let bootID: String
-    private let sleep: @Sendable (Duration) async throws -> Void
+    /// `nil` (the default) sleeps with `Task.sleep`; tests pass a manual clock. Not a stored `{ try await Task.sleep(for: $0) }`:
+    /// calling that closure from a task cancelled while it slept aborted in `swift_task_dealloc` ("freed pointer was not the
+    /// last allocation") when built with Xcode 26.6 (issue #6), while the same `Task.sleep` called directly did not.
+    private let sleep: (@Sendable (Duration) async throws -> Void)?
     private let onState: @Sendable (LinkStageState) -> Void
     private let log = Logger(subsystem: "app.screon.helper", category: "stage")
 
@@ -54,7 +57,7 @@ public actor Stage {
         debounce: Duration = .milliseconds(150),
         gap: Double = 8,
         bootID: String = currentBootIdentifier(),
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        sleep: (@Sendable (Duration) async throws -> Void)? = nil,
         onState: @escaping @Sendable (LinkStageState) -> Void = { _ in }
     ) {
         self.display = display; self.frames = frames; self.journal = journal; self.debounce = debounce; self.gap = gap
@@ -182,7 +185,9 @@ public actor Stage {
         let wait = debounce
         let sleep = self.sleep
         debounceTask = Task { [weak self] in
-            do { try await sleep(wait) } catch { return }
+            do {
+                if let sleep { try await sleep(wait) } else { try await Task.sleep(for: wait) }
+            } catch { return }
             await self?.flushPending()
         }
     }
