@@ -1,6 +1,6 @@
 # iPhone/iPad app status
 
-Updated: 2026-10-14. The app is named **Screon** and its bundle id is `com.ledinhcuong.screon`.
+Updated: 2026-12-20. The app is named **Screon**, version **1.0.0**, and its bundle id is `com.ledinhcuong.screon`.
 
 ## Localization
 
@@ -318,3 +318,31 @@ Two functions decide which gesture does what, with default values already set:
 - `twoFingerPan(isZoomed:)`: a two-finger drag **scrolls** or **pans the viewport**. Default: scroll, unless zoomed.
 
 This is a core UX decision and only a real user can judge what feels right. Changing the returned value is enough; the tests will show which places depended on the old choice.
+
+## Pointer following, keyboard avoidance, device profile, drag lock, Hold (2026-12-20)
+
+| Item | Evidence |
+|---|---|
+| Visible part shrinks under the keyboard, scale unchanged; content pushed above it; pointer revealed with the least movement | `ViewportInsetsTests` (package tests) |
+| Trackpad-mode pointer never leaves the visible part while zoomed, stops at the Mac screen's edge | `ViewportInsetsTests.revealFollowsAPointerWalkingRightUntilTheMacScreenEnds` |
+| Edge auto-scroll direction and speed curve contract | `EdgeAutoScrollTests` |
+| Drag lock: press at pointer, swipes drag (direct and trackpad), tap drops, two-finger tap drops, pencil ends the lock | `DragLockTests` |
+| Tap, then drag: no click before the drag, double tap still a double click, a click is never lost | `TapDragRecognizerTests` |
+| Hold: next key held (with Shift for capitals), released in reverse order | `KeyHoldTests` |
+| iPhone / iPad / Mac ("Designed for iPad") / Vision Pro detection and their defaults, compact window widths | `DeviceProfileTests` |
+| App builds for the iOS simulator | `xcodebuild ... build` |
+
+**Real iPad (iPad Air 4, 2026-12-20)**, `Tools/mock-rfb-server/run_device_test.sh` against the mock server on the local network:
+`InputUITests` (13 checks), `FollowAndDragUITests` (`verify_follow.py`, 17 checks: iPad defaults = direct touch with the sidebar and the
+full toolbar; drag lock press, carried swipe and drop at the tapped point; Hold keeps ← down with nothing in between; the dragged pointer
+keeps moving right while the finger rests at the edge of a zoomed view, past x = 700 of 800; typing with the keyboard button on;
+tap-then-drag sends no click before the press, a lone tap still clicks, a double tap stays two clicks) and `SidebarUITests` all pass.
+
+**iPhone simulator**: the same `FollowAndDragUITests` pass (iPhone defaults: collapsed toolbar, no sidebar). Screenshots show the
+on-screen keyboard pushing the Mac screen up without shrinking it, the pointer near the bottom of the Mac screen staying visible above it.
+
+**Not yet verified**: keyboard avoidance on a real iPad (the test iPad had a hardware keyboard attached, so iPadOS showed no on-screen
+keyboard), a floating or split iPad keyboard, tap-then-drag at the real 0.3 s window (the UI test widens it with `RFB_TAP_DRAG_WINDOW`
+because XCUITest is slower than a finger), the compact layout in Slide Over, and a real Mac.
+The UI tests pin `RFB_TOUCH_MODE=direct` and `RFB_TOOLBAR_COLLAPSED=0` because the iPhone defaults changed, and read the mock server's
+address from `TEST_RUNNER_RFB_TEST_HOST` (default `127.0.0.1`) so they also run on a device.

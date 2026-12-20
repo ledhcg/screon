@@ -8,8 +8,8 @@ Screen Sharing (RFB / VNC, gồm cả đăng nhập type 30 của Apple), thiế
 
 [English](README.md) · [Tiếng Việt](README.vi.md)
 
-> **Trạng thái: giai đoạn đầu (0.1.0).** Chạy được với Mac thật (macOS 27) và iPad thật, nhưng tên app và bundle id
-> vẫn là tạm thời, một số tính năng chưa được kiểm chứng. Xem [docs/app-status.md](docs/app-status.md).
+> **Trạng thái: 1.0.0.** Chạy được với Mac thật (macOS 27) và iPad thật. Một vài tính năng chưa được kiểm chứng trên
+> thiết bị thật; xem [docs/app-status.md](docs/app-status.md) để biết phần nào đã và chưa được kiểm thử.
 
 ## Tính năng
 

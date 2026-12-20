@@ -10,9 +10,8 @@
 
 [English](README.md) · [Tiếng Việt](README.vi.md)
 
-> **Status: early (0.1.0).** It works against a real Mac (macOS 27) and on real iPad hardware, but the app name and
-> bundle identifier are still provisional and several features are unverified. See
-> [docs/app-status.md](docs/app-status.md) (Vietnamese) for what has and has not been tested.
+> **Status: 1.0.0.** It works against a real Mac (macOS 27) and on real iPad hardware. A few features are still
+> unverified on real hardware; see [docs/app-status.md](docs/app-status.md) for what has and has not been tested.
 
 ## Features
 
