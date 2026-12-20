@@ -61,7 +61,7 @@ jobs:
   release:
     name: Sign, notarize, package
     needs: meta
-    runs-on: macos-15
+    runs-on: macos-26
     environment: helper-release   # protect this environment with required reviewers
     env:
       KEYCHAIN_NAME: helper-release.keychain-db
@@ -187,8 +187,10 @@ jobs:
         run: security delete-keychain "$KEYCHAIN_NAME" || true
 
   # Separate job so the token that can write releases never shares a runner with the signing certificate or notary key.
-  # The helper's default manifest URL is https://github.com/<repo>/releases/latest/download/update-manifest.json, so the
-  # release is marked latest. Runs only when the maintainer checked `publish`.
+  # The helper reads https://github.com/<repo>/releases/download/helper-update/update-manifest.json (and .sig): a fixed
+  # pre-release whose manifest is replaced here, so "Latest" stays free for the iOS app's releases.
+  # Runs only when the maintainer checked `publish` (or pushed a helper-v* tag). scripts/publish-helper-release.sh does the same
+  # from the maintainer's Mac.
   publish:
     name: Publish the GitHub Release
     needs: [meta, release]
@@ -212,6 +214,13 @@ jobs:
           SHA="$(sha256sum "out/ScreonHelper-$VERSION.dmg" | cut -d' ' -f1)"
           printf 'Screon Helper %s, signed with Developer ID and notarized by Apple (app and disk image).\n\nSHA-256 of the disk image: `%s`\n' \
             "$VERSION" "$SHA" > notes.md
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Screon Helper $VERSION" --latest \
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Screon Helper $VERSION" --latest=false \
             --notes-file notes.md \
             "out/ScreonHelper-$VERSION.dmg" out/update-manifest.json out/update-manifest.json.sig
+          CHANNEL=helper-update
+          if ! gh release view "$CHANNEL" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$CHANNEL" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Screon Helper update channel" \
+              --notes "Signed update manifest read by Screon Helper's update check. It always points at the newest helper release; download the helper from that release, not from here."
+          fi
+          gh release upload "$CHANNEL" --repo "$GITHUB_REPOSITORY" --clobber out/update-manifest.json out/update-manifest.json.sig

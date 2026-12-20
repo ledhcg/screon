@@ -19,7 +19,7 @@ concurrency:
 jobs:
   packages:
     name: Packages (build + test)
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Select Xcode
@@ -52,7 +52,7 @@ jobs:
 
   ios-app:
     name: iOS app (simulator build)
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Select Xcode
@@ -75,7 +75,7 @@ jobs:
 
   helper-macos:
     name: Screon Helper (macOS build, unsigned)
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Check for the helper project

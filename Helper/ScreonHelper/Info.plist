@@ -40,8 +40,8 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Screon Helper needs local network access so your iPad can find and connect to this Mac.</string>
 	<key>ScreonUpdateManifestURL</key>
-	<string>https://github.com/ledhcg/screon/releases/latest/download/update-manifest.json</string>
+	<string>https://github.com/ledhcg/screon/releases/download/helper-update/update-manifest.json</string>
 	<key>ScreonUpdatePublicKey</key>
-	<string>REPLACE_WITH_BASE64_ED25519_PUBLIC_KEY</string>
+	<string>QWnbfcm3UFsutEpqLds6wkET0/4ekhIGkt9jiDKDgxs=</string>
 </dict>
 </plist>
