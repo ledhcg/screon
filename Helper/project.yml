@@ -54,18 +54,19 @@ targets:
           - _screon-link._udp
         # Update check (HelperCore UpdateChecker). The manifest and its detached signature (<url>.sig) are fetched over HTTPS and the
         # signature is verified with the Ed25519 public key below before anything in the manifest is trusted.
-        ScreonUpdateManifestURL: https://github.com/ledhcg/screon/releases/latest/download/update-manifest.json
-        # TODO(maintainer): replace with the base64 raw Ed25519 public key printed by
-        #   UPDATE_SIGNING_KEY=... swift scripts/sign-update-manifest.swift --public-key
-        # While this placeholder is in place the update check reports "not configured" and makes no network request.
-        ScreonUpdatePublicKey: REPLACE_WITH_BASE64_ED25519_PUBLIC_KEY
+        # A fixed pre-release (tag helper-update) whose manifest each helper release overwrites, so the iOS app's releases can be
+        # marked "Latest" without breaking the helper's update check.
+        ScreonUpdateManifestURL: https://github.com/ledhcg/screon/releases/download/helper-update/update-manifest.json
+        # Base64 raw Ed25519 public key (UPDATE_SIGNING_KEY=... swift scripts/sign-update-manifest.swift --public-key). The private
+        # key is the UPDATE_SIGNING_KEY repository secret and lives in the maintainer's keychain; it is never in the repo.
+        ScreonUpdatePublicKey: QWnbfcm3UFsutEpqLds6wkET0/4ekhIGkt9jiDKDgxs=
     settings:
       base:
         PRODUCT_NAME: ScreonHelper
         PRODUCT_BUNDLE_IDENTIFIER: com.ledinhcuong.screon.helper
         SWIFT_VERSION: "6.0"
-        MARKETING_VERSION: "0.3.0"
-        CURRENT_PROJECT_VERSION: "7"
+        MARKETING_VERSION: "0.3.1"
+        CURRENT_PROJECT_VERSION: "8"
         ENABLE_USER_SCRIPT_SANDBOXING: YES
         ENABLE_APP_SANDBOX: NO
         COMBINE_HIDPI_IMAGES: YES

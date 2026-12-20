@@ -184,4 +184,26 @@ import Testing
         await #expect(throws: UpdateError.insecureURL) { try await HTTPSFetcher.fetch(URL(string: "file:///etc/hosts")!, maxBytes: 10) }
     }
 }
+
+/// The shipped helper's update settings (Helper/project.yml and the generated Info.plist). 0.3.0 shipped with the placeholder key,
+/// so its update check never ran; and `releases/latest` is shared with the iOS app's releases.
+@Suite struct ShippedUpdateConfigurationTests {
+    static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+
+    @Test(arguments: ["Helper/project.yml", "Helper/ScreonHelper/Info.plist"])
+    func embedsARealKeyAndAFixedChannel(_ path: String) throws {
+        let text = try String(contentsOf: Self.root.appendingPathComponent(path), encoding: .utf8)
+        #expect(!text.contains("REPLACE_WITH_BASE64_ED25519_PUBLIC_KEY"))
+        #expect(!text.contains("releases/latest"))
+        #expect(text.contains("https://github.com/ledhcg/screon/releases/download/helper-update/update-manifest.json"))
+    }
+
+    @Test func projectKeyIsAnEd25519PublicKey() throws {
+        let text = try String(contentsOf: Self.root.appendingPathComponent("Helper/project.yml"), encoding: .utf8)
+        let line = try #require(text.split(separator: "\n").first { $0.contains("ScreonUpdatePublicKey:") })
+        let value = String(try #require(line.split(separator: ":", maxSplits: 1).last))
+        _ = try UpdateVerifier.publicKey(base64: value)
+    }
+}
 #endif
