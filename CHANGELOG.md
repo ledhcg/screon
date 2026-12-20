@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Screon Helper 0.3.1: the update check works. 0.3.0 shipped without the update public key, so it never checked; 0.3.1 embeds the
+  key and reads a signed manifest from a fixed release (`helper-update`) instead of `releases/latest`, so releases of the iOS app
+  no longer hide it. Install 0.3.1 by hand once; later versions are announced by the helper. `scripts/publish-helper-release.sh`
+  publishes a notarized image, signs the manifest and updates the channel.
 - Pairing: new animated visual code, Screon's own format (`docs/visual-code.md`). The Mac shows the pairing link as dots on a dark plate,
   a few frames in turn, and Screon on the iPad or iPhone reads them with the camera (any angle, some tilt). The standard QR code stays
   as a fallback ("Show Standard QR Code") and the camera reads both. The Mac shows a new code every 60 seconds while the window is open.
