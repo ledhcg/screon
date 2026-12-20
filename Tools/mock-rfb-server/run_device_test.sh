@@ -30,12 +30,19 @@ run_pass() {
   local only=()
   for name in "$@"; do only+=("-only-testing:ScreonAppUITests/$name"); done
   echo "== $* on $UDID (mock server $HOST:5959)"
+  local output="$(mktemp -d)/xcodebuild.log"
+  local tests=0
+  # A failing XCTAssert must fail the run even when the server log alone looks right, so keep xcodebuild's exit status.
   TEST_RUNNER_RFB_TEST_HOST="$HOST" xcodebuild test \
     -project App/ScreonApp.xcodeproj -scheme ScreonApp -destination "platform=iOS,id=$UDID" \
-    -derivedDataPath "$DERIVED" -allowProvisioningUpdates -resultBundlePath "$result" "${only[@]}" 2>&1 \
-    | grep -E 'error:|Test Case .*(passed|failed)|TEST (SUCCEEDED|FAILED)|RS_' || true
+    -derivedDataPath "$DERIVED" -allowProvisioningUpdates -resultBundlePath "$result" "${only[@]}" > "$output" 2>&1 || tests=$?
+  grep -E 'error:|Test Case .*(passed|failed)|TEST (SUCCEEDED|FAILED)|RS_' "$output" || true
   kill $server 2>/dev/null || true
   wait $server 2>/dev/null || true
+  if (( tests != 0 )); then
+    echo "xcodebuild test failed (exit $tests); full log: $output"
+    FAILED=1
+  fi
   python3 -I "${verify[@]/__LOG__/$log}" || FAILED=1
   if [[ -n "$ATTACHMENTS" ]]; then
     mkdir -p "$ATTACHMENTS"
