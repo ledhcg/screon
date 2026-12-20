@@ -28,7 +28,18 @@ final class SessionController {
     private(set) var state: State = .idle
     /// Security warning for the current session (weak VNC password, no authentication), shown for the whole session.
     private(set) var securityWarning: String?
-    private(set) var touchMode: TouchMode = .directTouch
+    /// The device the app runs on (phone, iPad, Mac, Vision Pro): decides the defaults below.
+    let deviceProfile: DeviceProfile
+    /// Direct touch or trackpad. Persisted between launches; the default depends on the device (`DeviceProfile.defaultTouchMode`).
+    private(set) var touchMode: TouchMode
+    /// Trackpad mode: tap, then touch again and drag, to drag with the button held (taps click a moment later). Persisted.
+    private(set) var tapToDrag: Bool
+    /// The Mac screen slides along when the pointer nears an edge of what is visible (zoomed in, keyboard up). Persisted.
+    private(set) var followsPointerAtEdges: Bool
+    /// "Click to drag": the left mouse button is held down until a tap or until it is turned off.
+    private(set) var isDragLocked = false
+    /// The Hold button of the extra-keys bar: off, waiting for a key, or holding one.
+    private(set) var keyHold = KeyHold.State.off
     private(set) var isKeyboardVisible = false
     /// Fit, fill or native pixels. Persisted between launches.
     private(set) var displayMode: DisplayMode
@@ -99,6 +110,9 @@ final class SessionController {
     static let smoothScrollKey = "appleSmoothScroll"
     static let pinchToMacKey = "pinchSendsToMac"
     static let pencilFingersKey = "pencilFingersOnlyScroll"
+    static let touchModeKey = "touchMode"
+    static let tapToDragKey = "tapToDrag"
+    static let followPointerKey = "followPointerAtEdges"
 
     /// `UserDefaults` used for session settings. The debug build lets UI tests isolate it via `RFB_DEFAULTS_SUITE=<name>`, so the quality
     /// mode one test picks does not leak into another (each test uses its own name).
@@ -132,9 +146,14 @@ final class SessionController {
     init(clipboard: ClipboardBridge = ClipboardBridge(pasteboard: SystemPasteboard()), defaults: UserDefaults = .standard) {
         self.clipboard = clipboard
         self.defaults = defaults
+        deviceProfile = .current
+        touchMode = defaults.string(forKey: Self.touchModeKey).flatMap(TouchMode.init(storedValue:)) ?? deviceProfile.defaultTouchMode
+        tapToDrag = defaults.object(forKey: Self.tapToDragKey) as? Bool ?? true
+        followsPointerAtEdges = defaults.object(forKey: Self.followPointerKey) as? Bool ?? true
         qualityMode = defaults.string(forKey: Self.qualityModeKey).flatMap(QualityMode.init(rawValue:)) ?? .default
         displayMode = defaults.string(forKey: Self.displayModeKey).flatMap(DisplayMode.init(rawValue:)) ?? .default
-        sidebarPosition = defaults.string(forKey: Self.sidebarPositionKey).flatMap(SidebarPosition.init(rawValue:)) ?? .default
+        sidebarPosition = defaults.string(forKey: Self.sidebarPositionKey).flatMap(SidebarPosition.init(rawValue:))
+            ?? .default(for: deviceProfile)
         smoothScroll = defaults.object(forKey: Self.smoothScrollKey) as? Bool ?? true
         pinchSendsToMac = defaults.bool(forKey: Self.pinchToMacKey)
         pencilDoubleTapAction = defaults.string(forKey: Self.pencilDoubleTapKey).flatMap(PencilDoubleTapAction.init(rawValue:))
@@ -150,6 +169,8 @@ final class SessionController {
         if let value = environment["RFB_SMOOTH_SCROLL"] { smoothScroll = value == "1" }
         if environment["RFB_PINCH_TO_MAC"] == "1" { pinchSendsToMac = true }
         if let position = environment["RFB_SIDEBAR"].flatMap(SidebarPosition.init(rawValue:)) { sidebarPosition = position }
+        // UI tests tap at coordinates and expect direct touch whatever the device's default.
+        if let mode = environment["RFB_TOUCH_MODE"].flatMap(TouchMode.init(storedValue:)) { touchMode = mode }
         if let mode = environment["RFB_QUALITY"].flatMap(QualityMode.init(rawValue:)) {
             qualityMode = mode
             currentMaxFramesPerSecond = mode.initialMaxFramesPerSecond
@@ -174,6 +195,15 @@ final class SessionController {
         view.onModifierStatesChange = { [weak self] states in self?.modifierStates = states }
         view.fingersOnlyScrollWithPencil = fingersOnlyScrollWithPencil
         view.onPencilDoubleTap = { [weak self] in self?.pencilDoubleTapped() }
+        view.tapToDrag = tapToDrag
+        view.followsPointerAtEdges = followsPointerAtEdges
+        view.edgeFollowMargin = deviceProfile.edgeFollowMargin
+        view.onDragLockChange = { [weak self] locked in self?.isDragLocked = locked }
+        view.onKeyHoldChange = { [weak self] state in self?.keyHold = state }
+        #if DEBUG
+        // UI tests: XCUITest needs more than 0.3 s between two touches, so it can widen the tap-then-drag window.
+        if let window = ProcessInfo.processInfo.environment["RFB_TAP_DRAG_WINDOW"].flatMap(Double.init) { view.tapToDragWindow = window }
+        #endif
         if let latestCursor { view.setCursor(latestCursor) }
         // The view was created after a frame arrived (SwiftUI builds views later than data arrives): take the current frame from the session.
         // Do NOT keep a copy of the frame in the controller: the copy shares memory with the session, so every later update would force the
@@ -270,6 +300,8 @@ final class SessionController {
         isKeyboardVisible = false
         isKeyBarVisible = false
         modifierStates = [:]
+        isDragLocked = false
+        keyHold = .off
     }
 
     /// Open a session; when a session that was alive drops, wait and reopen according to `reconnectPolicy`.
@@ -425,7 +457,30 @@ final class SessionController {
 
     func toggleTouchMode() {
         touchMode = touchMode == .directTouch ? .trackpad : .directTouch
+        defaults.set(touchMode.storedValue, forKey: Self.touchModeKey)
         screenView?.touchPolicy = touchPolicy
+    }
+
+    func setTapToDrag(_ enabled: Bool) {
+        tapToDrag = enabled
+        defaults.set(enabled, forKey: Self.tapToDragKey)
+        screenView?.tapToDrag = enabled
+    }
+
+    func setFollowsPointerAtEdges(_ enabled: Bool) {
+        followsPointerAtEdges = enabled
+        defaults.set(enabled, forKey: Self.followPointerKey)
+        screenView?.followsPointerAtEdges = enabled
+    }
+
+    /// "Click to drag": hold the left button down (the next swipes drag), or drop.
+    func toggleDragLock() {
+        screenView?.setDragLocked(!isDragLocked)
+    }
+
+    /// The Hold button: hold the next key down on the Mac, or release the held key.
+    func toggleKeyHold() {
+        screenView?.toggleKeyHold()
     }
 
     /// The current touch style, plus smooth scrolling when the server is Apple and the user enabled it.

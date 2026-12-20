@@ -124,6 +124,9 @@ public struct TouchMapper: Sendable {
     /// `true` once the app has placed the pointer for the first time. Before that we do not know where the Mac's real pointer is
     /// (RFB does not report the position), so we should not draw a fake pointer at (0, 0).
     public private(set) var hasPointer = false
+    /// "Click to drag" (drag lock): the left button stays down between gestures, so the pointer can be carried across several swipes
+    /// (and across edge scrolling) before dropping. A tap drops at the tapped point (direct touch) or at the pointer (trackpad).
+    public private(set) var isDragLocked = false
     private var buttons: UInt8 = 0
     private var lastLocation: CGPoint?
     private var scrollAccumulator = CGPoint.zero
@@ -147,6 +150,7 @@ public struct TouchMapper: Sendable {
     }
 
     public mutating func handle(_ event: TouchEvent, in space: some RemoteCoordinateSpace, isZoomed: Bool) -> TouchOutput {
+        if isDragLocked, let locked = handleWhileDragLocked(event, in: space) { return locked }
         var output = TouchOutput()
         switch event {
         case .tap(let point, let count):
@@ -218,9 +222,79 @@ public struct TouchMapper: Sendable {
 
     /// Releases every held button (when a gesture is cancelled, on backgrounding, on disconnect) so the Mac is not left with a stuck mouse button.
     public mutating func releaseAll() -> [ClientMessage] {
-        defer { buttons = 0; isDragging = false; lastLocation = nil; scrollAccumulator = .zero }
+        defer { buttons = 0; isDragging = false; isDragLocked = false; lastLocation = nil; scrollAccumulator = .zero }
         guard buttons != 0 else { return [] }
         return [.pointerEvent(buttons: 0, x: clampedX(pointer.x), y: clampedY(pointer.y))]
+    }
+
+    // MARK: - Drag lock ("click to drag")
+
+    /// Presses the left button at the pointer and keeps it down until `endDragLock()` or a tap. If the pointer position is still unknown,
+    /// it starts from the middle of the screen (like trackpad mode does).
+    public mutating func beginDragLock(in space: some RemoteCoordinateSpace) -> [ClientMessage] {
+        guard !isDragLocked else { return [] }
+        if !hasPointer { pointer = (Int(space.remoteSize.width) / 2, Int(space.remoteSize.height) / 2) }
+        // A drag already in progress (press-and-hold) simply becomes locked: the button is already down.
+        isDragging = false
+        lastLocation = nil
+        isDragLocked = true
+        let move = pointerMessage(pointer)
+        buttons |= Self.leftButton
+        return [move, pointerMessage(pointer)]
+    }
+
+    /// Releases the left button where the pointer is (the drop).
+    public mutating func endDragLock() -> [ClientMessage] {
+        guard isDragLocked else { return [] }
+        isDragLocked = false
+        lastLocation = nil
+        buttons &= ~Self.leftButton
+        return [pointerMessage(pointer)]
+    }
+
+    /// While the drag is locked, finger gestures carry the pointer (with the button down) instead of clicking or panning. `nil` means the
+    /// event is not affected by the lock and goes through the normal path (scrolling, pinch, hover, ...).
+    private mutating func handleWhileDragLocked(_ event: TouchEvent, in space: some RemoteCoordinateSpace) -> TouchOutput? {
+        var output = TouchOutput()
+        switch event {
+        case .tap(let point, _):
+            // Direct touch: drop where the finger tapped (a tap on the black border drops at the pointer). Trackpad: drop at the pointer.
+            if policy.mode == .directTouch, let target = space.remotePixel(forView: point, clamped: false) {
+                pointer = target
+                output.messages.append(pointerMessage(target))
+            }
+            output.messages += endDragLock()
+        case .twoFingerTap:
+            output.messages += endDragLock() // drop rather than right-click with the left button still down
+        case .pan(let location, _, let phase), .longPress(let location, let phase):
+            output.messages += lockedMove(to: location, phase: phase, in: space)
+        case .pencil, .mouseButton:
+            // A pencil or mouse press is a deliberate new action: finish the locked drag first, then handle it normally.
+            output.messages += endDragLock()
+            output.messages += handle(event, in: space, isZoomed: false).messages
+        default:
+            return nil
+        }
+        return output
+    }
+
+    /// Moves the pointer during a locked drag: under the finger in direct touch, relatively in trackpad mode (no jump when a new swipe starts).
+    private mutating func lockedMove(to location: CGPoint, phase: GesturePhase, in space: some RemoteCoordinateSpace) -> [ClientMessage] {
+        defer { lastLocation = phase == .ended ? nil : location }
+        let target: (x: Int, y: Int)?
+        switch policy.mode {
+        case .directTouch:
+            target = space.remotePixel(forView: location, clamped: true)
+        case .trackpad:
+            guard phase == .changed, let previous = lastLocation else { return [] }
+            target = movedTarget(
+                location: location, translation: CGPoint(x: location.x - previous.x, y: location.y - previous.y),
+                phase: .changed, in: space
+            )
+        }
+        guard let target else { return [] }
+        pointer = target
+        return [pointerMessage(target)]
     }
 
     // MARK: - Choosing a position

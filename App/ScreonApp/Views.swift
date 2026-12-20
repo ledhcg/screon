@@ -54,23 +54,41 @@ struct SessionView: View {
     @State private var toolbarFrame = CGRect.zero
     @State private var keyBarFrame = CGRect.zero
     @State private var bannerFrame = CGRect.zero
-    /// The toolbar collapses into a small pill to make room for the Mac screen (especially on iPhone).
-    @State private var isToolbarCollapsed = false
+    /// The toolbar collapses into a small pill to make room for the Mac screen. Starts collapsed on a phone (`DeviceProfile`).
+    @State private var isToolbarCollapsed: Bool
+    /// Width of the window (points): an iPad app in Slide Over or a narrow Split View gets the phone layout.
+    @State private var windowWidth = 0.0
+
+    init(controller: SessionController, name: String) {
+        self.controller = controller
+        self.name = name
+        var collapsed = controller.deviceProfile.startsWithCollapsedToolbar
+        #if DEBUG
+        if let value = ProcessInfo.processInfo.environment["RFB_TOOLBAR_COLLAPSED"] { collapsed = value == "1" }
+        #endif
+        _isToolbarCollapsed = State(initialValue: collapsed)
+    }
 
     private var excludedRegions: [CGRect] {
         [toolbarFrame, keyBarFrame, bannerFrame].filter { $0 != .zero }.map { $0.insetBy(dx: -12, dy: -12) }
     }
 
-    private var showsSidebar: Bool { controller.sidebarPosition != .hidden }
+    private var isCompactWindow: Bool { DeviceProfile.isCompact(windowWidth: windowWidth) }
+
+    /// The sidebar the user chose, unless the window is phone-sized: then its keys move to the extra-keys bar.
+    private var sidebarPosition: SidebarPosition { isCompactWindow ? .hidden : controller.sidebarPosition }
+
+    private var showsSidebar: Bool { sidebarPosition != .hidden }
 
     var body: some View {
         // The sidebar sits beside the Mac screen (not on top of it): the Mac screen shrinks to fit the rest, like Sidecar.
         HStack(spacing: 0) {
-            if controller.sidebarPosition == .leading { Sidebar(controller: controller, name: name) }
+            if sidebarPosition == .leading { Sidebar(controller: controller, name: name) }
             screenArea
-            if controller.sidebarPosition == .trailing { Sidebar(controller: controller, name: name) }
+            if sidebarPosition == .trailing { Sidebar(controller: controller, name: name) }
         }
         .background(.black)
+        .onGeometryChange(for: Double.self) { $0.size.width } action: { windowWidth = $0 }
         .onChange(of: controller.isKeyBarVisible) { _, visible in
             if !visible { keyBarFrame = .zero } // the old frame must not block touches to the remote screen
         }
@@ -78,7 +96,10 @@ struct SessionView: View {
 
     private var screenArea: some View {
         ZStack {
-            ScreonRepresentable(controller: controller, excludedRegions: excludedRegions)
+            ScreonRepresentable(
+                controller: controller, excludedRegions: excludedRegions,
+                keyboardAccessoryFrames: keyBarFrame == .zero ? [] : [keyBarFrame]
+            )
                 .ignoresSafeArea()
             if case .reconnecting = controller.state {
                 // Dim and block touches: there is no session left to receive input.
@@ -227,6 +248,11 @@ struct SessionView: View {
                     .disabled(controller.isViewOnly || !controller.isLive)
                     .accessibilityAddTraits(controller.isKeyBarVisible ? .isSelected : [])
             }
+            // "Click to drag": the left button stays down until a tap drops (or this button is tapped again).
+            Button("Drag lock", systemImage: "cursorarrow.and.square.on.square.dashed") { controller.toggleDragLock() }
+                .tint(controller.isDragLocked ? .blue : .white)
+                .disabled(controller.isViewOnly || !controller.isLive)
+                .accessibilityAddTraits(controller.isDragLocked ? .isSelected : [])
             optionsMenu
         }
         .labelStyle(.iconOnly)
@@ -261,6 +287,17 @@ struct SessionView: View {
             }
             .pickerStyle(.inline)
 
+            Section {
+                if controller.touchMode == .trackpad {
+                    Toggle("Tap, then drag", systemImage: "hand.tap", isOn: Binding(
+                        get: { controller.tapToDrag }, set: { controller.setTapToDrag($0) }
+                    ))
+                }
+                Toggle("Follow the pointer at screen edges", systemImage: "arrow.up.and.down.and.arrow.left.and.right", isOn: Binding(
+                    get: { controller.followsPointerAtEdges }, set: { controller.setFollowsPointerAtEdges($0) }
+                ))
+            }
+
             Picker("Sidebar", selection: Binding(get: { controller.sidebarPosition }, set: { controller.setSidebarPosition($0) })) {
                 Label("Sidebar on the left", systemImage: "sidebar.left").tag(SidebarPosition.leading)
                 Label("Sidebar on the right", systemImage: "sidebar.right").tag(SidebarPosition.trailing)
@@ -284,7 +321,7 @@ struct SessionView: View {
                 }
             }
 
-            if UIDevice.current.userInterfaceIdiom == .pad {
+            if controller.deviceProfile.supportsPencil {
                 Menu("Apple Pencil", systemImage: "applepencil") {
                     Picker("Pencil double tap", selection: Binding(
                         get: { controller.pencilDoubleTapAction }, set: { controller.setPencilDoubleTapAction($0) }
@@ -385,6 +422,30 @@ struct KeyBar: View {
         }
     }
 
+    /// Hold: tap, then any key, and that key stays down on the Mac until Hold is tapped again (Space-drag on a canvas, a game key, ...).
+    private var holdButton: some View {
+        Button { controller.toggleKeyHold() } label: {
+            switch controller.keyHold {
+            case .off: Text("Hold")
+            case .armed: Text("Hold…")
+            case .holding(_, let label): Text("Hold \(label)")
+            }
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(controller.keyHold == .off ? .gray : .blue)
+        .accessibilityLabel("Hold key")
+        .accessibilityValue(holdAccessibilityValue)
+        .accessibilityAddTraits(controller.keyHold == .off ? [] : .isSelected)
+    }
+
+    private var holdAccessibilityValue: String {
+        switch controller.keyHold {
+        case .off: ""
+        case .armed: String(localized: "Press the key to hold")
+        case .holding(_, let label): String(localized: "Holding \(label)")
+        }
+    }
+
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
@@ -406,6 +467,8 @@ struct KeyBar: View {
                     }
                     Divider().frame(height: 24)
                 }
+                holdButton
+                Divider().frame(height: 24)
                 clipboardControls
                 Divider().frame(height: 24)
                 ForEach(Self.keys, id: \.0) { key, symbol, name in
@@ -444,6 +507,7 @@ private extension View {
 struct ScreonRepresentable: UIViewRepresentable {
     let controller: SessionController
     var excludedRegions: [CGRect] = []
+    var keyboardAccessoryFrames: [CGRect] = []
 
     func makeUIView(context: Context) -> ScreonView {
         let view = ScreonView(frame: .zero, device: nil)
@@ -453,5 +517,6 @@ struct ScreonRepresentable: UIViewRepresentable {
 
     func updateUIView(_ uiView: ScreonView, context: Context) {
         uiView.excludedRegions = excludedRegions
+        uiView.keyboardAccessoryFrames = keyboardAccessoryFrames
     }
 }

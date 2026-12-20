@@ -1,0 +1,4 @@
+# False positives (gitleaks generic-api-key) on the beta branch: Swift stored-property declarations whose type is
+# Curve25519.KeyAgreement.PrivateKey (a type annotation, not key material). Ignored by fingerprint, so a real key is still caught.
+45f805cfd36f422fb00d2e99428401164ef8949d:Sources/LinkTransport/Pairing/PairingSAS.swift:generic-api-key:11
+55dec74fec642eef999856ca83de070f86618fcc:Sources/LinkTransport/Identity/LinkIdentity.swift:generic-api-key:70

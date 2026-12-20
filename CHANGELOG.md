@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 1.0.0 - 2026-12-20
+
+- **The Mac screen follows the pointer.** When zoomed in (or with the keyboard up), the viewport slides along as the pointer nears an
+  edge of what is visible (trackpad mode), and scrolls by itself while a finger, Apple Pencil or mouse drags against an edge (direct
+  touch). Option "Follow the pointer at screen edges", on by default.
+- **The on-screen keyboard no longer hides the Mac screen.** The Mac screen keeps its size; the covered part (keyboard plus the extra-keys
+  bar above it) counts as off screen, so the pointer is pushed above the keyboard when it opens and the rest can be dragged into view.
+- **iPhone, iPad, Mac and Vision Pro are told apart** (`DeviceProfile`): iPhone starts in trackpad mode with the toolbar collapsed; iPad in
+  direct touch with the sidebar; the iPad app on a Mac is no longer treated as an iPad (no sidebar, no Apple Pencil menu). An iPad window in
+  Slide Over or a narrow Split View gets the phone layout. The touch style is now remembered between launches.
+- **Drag lock ("click to drag")**: a toolbar button holds the left mouse button down across several swipes; a tap drops.
+- **Tap, then drag** in trackpad mode, like a Mac trackpad: tap, touch again and move to drag (taps click about 0.3 s later so the drag
+  is not read as a double click). Can be turned off.
+- **Hold** on the extra-keys bar: tap Hold, then any key, and it stays down on the Mac until Hold is tapped again (Space-drag on a
+  canvas, a game key, Option while dragging a file).
+
 - English is now the source language of the whole project (UI strings, code comments, docs, tools). Vietnamese is a translation
   in `vi.lproj` tables and `README.vi.md`. New `Localization` target; the iOS permission prompt is localized too.
 - The app is now called **Screon** (Screen + On: a screen that stays connected), with a new app icon. Bundle identifier is `com.ledinhcuong.screon`.
