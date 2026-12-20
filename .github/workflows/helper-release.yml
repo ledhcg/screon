@@ -61,7 +61,7 @@ jobs:
   release:
     name: Sign, notarize, package
     needs: meta
-    runs-on: macos-15
+    runs-on: macos-26
     environment: helper-release   # protect this environment with required reviewers
     env:
       KEYCHAIN_NAME: helper-release.keychain-db
