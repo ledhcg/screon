@@ -6,6 +6,9 @@ public struct SavedConnection: Codable, Identifiable, Equatable, Sendable {
     public enum Target: Codable, Equatable, Sendable {
         case host(String, port: UInt16)
         case bonjour(name: String, type: String, domain: String)
+        /// Through the Screon Link helper on a paired Mac: found by the helper's identity key, reached over an encrypted,
+        /// authenticated tunnel. The key is public; the pairing itself lives in this device's Keychain.
+        case helper(publicKey: Data, name: String)
     }
 
     public var id: UUID
@@ -24,10 +27,17 @@ public struct SavedConnection: Codable, Identifiable, Equatable, Sendable {
     }
 
     /// Secondary line in the list: the address or the service name.
+    /// `true` when the connection runs through a paired helper and is therefore encrypted end to end.
+    public var isLinked: Bool {
+        if case .helper = target { return true }
+        return false
+    }
+
     public var detail: String {
         switch target {
         case .host(let host, let port): port == 5900 ? host : "\(host):\(port)"
         case .bonjour(let name, _, _): name
+        case .helper(_, let name): name
         }
     }
 }

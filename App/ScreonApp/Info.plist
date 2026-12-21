@@ -29,7 +29,12 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_rfb._tcp</string>
+		<string>_screon-link._tcp</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Screon uses the camera to scan the halo shown on your Mac or on another device when pairing.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Screon confirms it's you before sending saved passwords to another device.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Screon needs local network access to find and connect to your Mac.</string>
 	<key>UIApplicationSceneManifest</key>

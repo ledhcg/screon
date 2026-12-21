@@ -38,3 +38,4 @@
 "Copied sensitive content from the Mac (this device only, cleared after %lld seconds)." = "Đã chép nội dung nhạy cảm từ Mac (chỉ trên máy này, tự xóa sau %lld giây).";
 "The Mac clipboard is too large (%@ MB) and was skipped." = "Clipboard của Mac quá lớn (%@ MB) nên đã bỏ qua.";
 "Copied %lld characters from the Mac." = "Đã chép %lld ký tự từ Mac.";
+"This connection goes through Screon Link: it is encrypted, and only your paired Mac can answer it." = "Kết nối này đi qua Screon Link: đã được mã hoá, và chỉ máy Mac đã ghép đôi của bạn mới trả lời được.";

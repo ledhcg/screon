@@ -93,12 +93,39 @@ public enum RFBConnection {
         networkPatience: Duration,
         pixelFormat: PixelFormat
     ) async throws -> RFBSession {
+        try await open(over: stream, credentials: credentials, shared: shared, timeout: timeout, pixelFormat: pixelFormat) {
+            try await stream.connect(waitingPatience: networkPatience)
+        }
+    }
+
+    /// Runs the handshake over a stream that is already connected, for example an encrypted tunnel to a helper on the Mac.
+    ///
+    /// The tunnel changes nothing about authentication: with an account name only type 30 is accepted, exactly as on a direct
+    /// connection. The far end of the tunnel is still a server whose data is not trusted.
+    public static func open(
+        over stream: any ByteStream,
+        credentials: RFBCredentials,
+        shared: Bool = true,
+        timeout: Duration = .seconds(30),
+        pixelFormat: PixelFormat = .bgra8888
+    ) async throws -> RFBSession {
+        try await open(over: stream, credentials: credentials, shared: shared, timeout: timeout, pixelFormat: pixelFormat) {}
+    }
+
+    private static func open(
+        over stream: any ByteStream,
+        credentials: RFBCredentials,
+        shared: Bool,
+        timeout: Duration,
+        pixelFormat: PixelFormat,
+        connect: @escaping @Sendable () async throws -> Void
+    ) async throws -> RFBSession {
         do {
             // Reads through NWConnection do not stop on their own when the Task is cancelled; on cancellation (the user taps Cancel), close the stream so pending reads
             // exit immediately instead of hanging until the server replies.
             let (info, flavor, securityType) = try await withTaskCancellationHandler {
                 try await withDeadline(timeout, onTimeout: { await stream.close() }) {
-                try await stream.connect(waitingPatience: networkPatience)
+                try await connect()
                 let hello = try await Handshake.readServerHello(over: stream)
                 guard let type = chooseSecurityType(from: hello.securityTypes, hasUsername: !credentials.username.isEmpty) else {
                     throw RFBError.noCompatibleSecurityType(offered: hello.securityTypes)

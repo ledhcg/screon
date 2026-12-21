@@ -10,8 +10,17 @@ public enum ConnectionSecurityNotice {
         tr("Screen images, keystrokes and the clipboard are not encrypted in transit. Use only on a trusted network, or through a VPN or SSH.")
     }
 
+    /// Shown in the login dialog instead of `loginFooter` when the computer is reached through its paired helper.
+    public static var linkedLoginFooter: String {
+        tr("This connection goes through Screon Link: it is encrypted, and only your paired Mac can answer it.")
+    }
+
     /// Warning shown all session, or `nil` if the authentication method needs no extra caution.
-    public static func sessionWarning(for type: RFBSecurityType?) -> String? {
+    ///
+    /// - Parameter encrypted: the session runs inside a paired helper's tunnel. The weak login then never leaves the Mac itself,
+    ///   so it needs no warning.
+    public static func sessionWarning(for type: RFBSecurityType?, encrypted: Bool = false) -> String? {
+        if encrypted { return nil }
         switch type {
         case .vncAuthentication?:
             return tr("Signed in with a VNC password (weak). Use only on a trusted network.")
