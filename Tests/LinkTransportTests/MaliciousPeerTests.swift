@@ -157,6 +157,25 @@ import Testing
         await rig.tearDown()
     }
 
+    /// One-way kinds must open as one-way QUIC streams (issue #7: on macOS 15 and 26 they could not open at all).
+    @Test func quicStreamsOpenWithTheirDirection() async throws {
+        let rig = try LoopbackRig.make()
+        let (_, ep) = try await rig.makeServer()
+        let wire = QUICWire(endpoint: rig.endpoint(ep, transport: .quic).quic, identity: rig.ipadSec, policy: .pairing)
+        try await wire.start(timeout: .seconds(5))
+        let control = try #require(try await wire.openStream(.control) as? QUICStream)
+        let input = try #require(try await wire.openStream(.input) as? QUICStream)
+        let controlID = try #require(control.streamIdentifier)
+        let inputID = try #require(input.streamIdentifier)
+        #expect(controlID & 2 == 0, "control is bidirectional")
+        #expect(inputID & 2 != 0, "input is one-way")
+        // Opening a one-way stream must not leave the group's options one-way.
+        let later = try #require(try await wire.openRawStream(preamble: LinkStreamKind.control.preamble, bidirectional: true, kind: .control).streamIdentifier)
+        #expect(later & 2 == 0)
+        wire.close()
+        await rig.tearDown()
+    }
+
     @Test(arguments: [LinkTransportKind.quic, .tcp])
     func authenticatedPeerMisbehavingAfterTheHandshake(transport: LinkTransportKind) async throws {
         let rig = try LoopbackRig.make()

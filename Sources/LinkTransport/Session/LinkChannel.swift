@@ -168,7 +168,7 @@ actor LinkChannel {
 
     private func openLocal(_ kind: LinkStreamKind) async throws -> Stream {
         let ws: any LinkWireStream
-        do { ws = try await wire.openStream(kind) } catch { throw LinkSessionError.transport("cannot open stream") }
+        do { ws = try await wire.openStream(kind) } catch { throw LinkSessionError.transport("cannot open stream: \(error)") }
         guard !closed else { ws.abort(); throw failure ?? LinkSessionError.closed }
         if let existing = streams[kind] { return existing }
         return register(Stream(kind: kind, wire: ws, openedByUs: true))

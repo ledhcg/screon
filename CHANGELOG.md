@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- App Mode over QUIC: on macOS 15 and 26 no window, input or audio stream could open (iPadOS 26 not checked), so App Mode showed
+  no windows there; only macOS 27 worked. Those one-way streams were created with newly made QUIC options, which these systems
+  refuse with "Network is down"; they now use options derived from the connection's own (issue #7). A failed stream now reports
+  its underlying error.
 - Helper: built with Xcode 26.6, the helper aborted ("freed pointer was not the last allocation") when a pending window resize was
   cancelled, e.g. the iPad disconnected right after resizing a window. The stage and the capture engine now call `Task.sleep` directly
   instead of through a stored default closure (issue #6). Releases built with Xcode 27 were not affected.
