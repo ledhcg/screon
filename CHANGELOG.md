@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Screon Helper 0.3.2 (build 9): App Mode works with Macs on macOS 15 and 26 (QUIC one-way streams, issue #7), and the helper no
+  longer aborts when a window resize is cancelled in builds made with Xcode 26 (issue #6). Helper 0.3.1 announces it.
 - App Mode over QUIC: on macOS 15 and 26 no window, input or audio stream could open (iPadOS 26 not checked), so App Mode showed
   no windows there; only macOS 27 worked. Those one-way streams were created with newly made QUIC options, which these systems
   refuse with "Network is down"; they now use options derived from the connection's own (issue #7). A failed stream now reports
