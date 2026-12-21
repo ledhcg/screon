@@ -3,7 +3,7 @@ import HaloDisplay
 import OpticalLink
 import SwiftUI
 
-/// The pairing window: a halo on black, one sentence, and what happens next.
+/// The pairing window: an orb on near-black, one sentence, and what happens next.
 struct PairingWindow: View {
     static let id = "pair"
 
@@ -53,12 +53,7 @@ struct PairingWindow: View {
         }
         .frame(width: 460, height: 640)
         .foregroundStyle(.white)
-        .background(
-            RadialGradient(
-                colors: [Color(red: 0.055, green: 0.085, blue: 0.115), Color(red: 0.016, green: 0.024, blue: 0.035)],
-                center: UnitPoint(x: 0.5, y: 0.36), startRadius: 20, endRadius: 520
-            )
-        )
+        .background(Color(red: 0.008, green: 0.035, blue: 0.043))
         .preferredColorScheme(.dark)
         .task { await model.beginPairing() }
         .onDisappear { Task { await model.endPairing() } }
@@ -100,7 +95,7 @@ struct PairingWindow: View {
         switch model.pairing {
         case .paired(let name): "Paired with \(name)"
         case .engaged: "Connecting…"
-        default: "Point your iPhone or iPad at the halo"
+        default: "Point your iPhone or iPad at the orb"
         }
     }
 
@@ -148,7 +143,7 @@ struct PairingWindow: View {
                     .buttonStyle(QuietButtonStyle(prominent: true))
                     .keyboardShortcut(.defaultAction)
             } else {
-                Text("The halo changes every minute and works once.")
+                Text("The orb changes every minute and works once.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.white.opacity(0.4))
                 Spacer()

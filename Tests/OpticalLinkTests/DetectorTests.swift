@@ -76,11 +76,12 @@ struct TestCamera {
 
 /// Shows `message` to `camera` at `fps` and returns what the scanner read and after how many camera frames.
 func scan(
-    _ message: PairingMessage, camera: TestCamera, fps: Double = 20, startAt: Double = 0.37, limit: Int = 70, seed: UInt64 = 1
+    _ message: PairingMessage, camera: TestCamera, fps: Double = 20, startAt: Double = 0.37, limit: Int = 70, seed: UInt64 = 1, orb: Bool = false
 ) -> (message: PairingMessage?, frames: Int, everLocked: Bool) {
     let transmitter = HaloTransmitter(message: message)
     let field = HaloParticleField(seed: message.styleSeed)
-    var sprites = [HaloSprite](repeating: HaloSprite(), count: field.spriteCount)
+    let sphere = orb ? SphereParticleField(seed: message.styleSeed) : nil
+    var sprites = [HaloSprite](repeating: HaloSprite(), count: sphere?.spriteCount ?? field.spriteCount)
     var levels = HaloLevels()
     var scanner = HaloScanner()
     var random = TestRandom(seed: seed)
@@ -89,6 +90,10 @@ func scan(
         let time = startAt + Double(frame) / fps
         transmitter.levels(at: time, into: &levels)
         sprites.withUnsafeMutableBufferPointer {
+            if let sphere {
+                sphere.write(levels: levels, appearance: HaloAppearance(motionTime: time), transmitting: true, into: $0)
+                return
+            }
             field.write(levels: levels, appearance: HaloAppearance(motionTime: time, symbolPhase: HaloTimeline.position(at: time).phase), into: $0)
         }
         let pixels = camera.capture(sprites, random: &random)
@@ -107,6 +112,18 @@ func scan(
 @Suite("Detector, end to end through a software camera")
 struct DetectorTests {
     let message = syntheticMessage(seed: 60)
+
+    @Test(arguments: 0..<12)
+    func readsOrbAtDifferentPhases(phase: Int) {
+        var camera = TestCamera()
+        camera.rotation = Double(phase) * 0.53
+        camera.squash = phase.isMultiple(of: 2) ? 1 : 0.8
+        camera.scale = phase.isMultiple(of: 3) ? 98 : 170
+        camera.noise = 0.015
+        let target = syntheticMessage(seed: UInt64(phase + 1))
+        let result = scan(target, camera: camera, startAt: Double(phase) + 0.37, limit: 60, orb: true)
+        #expect((result.message == target) == true, "phase \(phase), locked \(result.everLocked)")
+    }
 
     @Test func readsAHaloHeadOn() {
         let result = scan(message, camera: TestCamera())

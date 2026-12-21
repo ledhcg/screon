@@ -101,7 +101,7 @@ struct MenuPanel: View {
             ) { device in
                 Button("Remove", role: .destructive) { Task { await model.remove(device) } }
             } message: { device in
-                Text("\(device.name) will have to scan a new halo before it can reach this Mac again.")
+                Text("\(device.name) will have to scan a new orb before it can reach this Mac again.")
             }
         }
     }

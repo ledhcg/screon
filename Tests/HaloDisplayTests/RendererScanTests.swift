@@ -3,7 +3,7 @@ import Foundation
 import Metal
 import OpticalLink
 import Testing
-@testable import HaloDisplay
+import HaloDisplay
 
 private let gpuTestsAvailable: Bool = MTLCreateSystemDefaultDevice() != nil && ProcessInfo.processInfo.environment["CI"] == nil
 
@@ -72,7 +72,7 @@ struct RendererScanTests {
         #expect(try scan(message, size: 1100, frames: 45).message == message)
     }
 
-    @Test func staysReadableWhileTheBandsTighten() throws {
+    @Test func staysReadableWhileEngaged() throws {
         let message = try message(4)
         #expect(try scan(message, size: 512, appearance: HaloAppearance(tighten: 1)).message == message)
     }

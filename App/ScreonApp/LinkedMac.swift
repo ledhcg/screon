@@ -26,7 +26,7 @@ enum LinkedMac {
         case LinkError.notFound, LinkError.timedOut:
             String(localized: "Couldn't find your Mac. Check that Screon Link is running on it and that both devices are on the same network.")
         case LinkError.rejected, PairingError.untrustedPeer, PairingError.fingerprintMismatch, PairingError.authenticationFailed:
-            String(localized: "The Mac no longer recognizes this device. Scan the halo in Screon Link again to pair.")
+            String(localized: "The Mac no longer recognizes this device. Scan the orb in Screon Link again to pair.")
         case is LinkError, is PairingError, is DeviceIdentity.IdentityError:
             String(localized: "The secure connection to your Mac could not be set up. Try again.")
         default:

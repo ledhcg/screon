@@ -1,6 +1,6 @@
 # iPhone/iPad app status
 
-Updated: 2026-12-20. The app is named **Screon**, version **1.0.0**, and its bundle id is `com.ledinhcuong.screon`.
+Updated: 2026-12-22. The app is named **Screon**, version **1.0.0** (build 6), and its bundle id is `com.ledinhcuong.screon`.
 
 ## Localization
 
@@ -185,7 +185,9 @@ Fixed, each with a test (`AuditFixTests`, `CommandHeldTests`, `SensitiveClipboar
 | The password stayed in memory after a failed connection | Low | Clear the request on failure |
 | VoiceOver did not know whether the keyboard/extra-key button was on | Low | Added the "selected" state; the collapsed pill also reads out the state |
 
-Not fixed (with reasons): possible tearing when `replace(region:)` writes the texture while the GPU is reading (needs double buffering, not seen in practice); `unsafeFlags(["-O"])` makes the package unusable as a version-based dependency (the app uses the package locally so it is unaffected); `ITSAppUsesNonExemptEncryption` is a legal declaration about encryption (DH, AES, DES only for authentication), which the publisher must decide.
+Export compliance for build 6 is deferred to the publisher in App Store Connect. Paired sessions use an encrypted channel.
+
+Not fixed (with reasons): possible tearing when `replace(region:)` writes the texture while the GPU is reading (needs double buffering, not seen in practice); `unsafeFlags(["-O"])` makes the package unusable as a version-based dependency (the app uses the package locally so it is unaffected).
 
 Log check: the `screensharingd`/`ScreensharingAgent` logs from the past 3 hours (67,239 lines) contain no protocol error caused by the app; "Connection reset by peer" and "No such process" are what the server records when test sessions are cut off. Crash logs: the iPad has no report for the app; the iPhone has one JetsamEvent listing the app (suspended, 29 MB, **not** killed; the largest process was Facebook).
 
@@ -256,7 +258,7 @@ A vertical bar beside the Mac screen (iPad: on the left, on by default; iPhone: 
   - `rfbprobe --apple-raw FILE --apple-gesture-test X,Y` sends arbitrary hex payloads (each line `delay_ms hex`), used to try variants.
 - Still unknown: the x, y coordinates while scaled down on the server side (same question as for `PointerEvent`); type 4 (smart zoom) and 6 (swipe) not tried.
 
-## Halo pairing and Screon Link (2026-12-22)
+## Screon Orb pairing and Screon Link (2026-12-22)
 
 Verified on this Mac, with no camera and no second device:
 
@@ -266,7 +268,9 @@ Verified on this Mac, with no camera and no second device:
 | Any window of the frame sequence rebuilds the message within 7 frames | `FountainTests` |
 | A frame survives 7 wrong bytes, a blanked quarter, loss of colour, noise; hostile samples never complete | `ReceiverTests` |
 | The detector reads a drawn halo at any rotation, small, large, tilted, noisy, washed out, next to warm lights | `DetectorTests` (software camera) |
-| What the Metal renderer draws is what the scanner reads; a completed halo no longer carries the secret | `RendererScanTests` (real GPU, read back) |
+| The orb closes its loop, stays centred, separates motion from the symbol clock and disables the signal at completion | `SphereTests` |
+| The scanner reads the orb at twelve motion phases, including smaller, rotated and tilted views with noise | `DetectorTests.readsOrbAtDifferentPhases` (software camera) |
+| Metal output at 280, 512 and 1100 px decodes, including while engaged. Completed frames do not lock | `RendererScanTests` (6 tests passed on iOS Simulator) |
 | All three handshakes, wrong secret, tampering, replay, fuzzing | `PairingKitTests` (74 tests) |
 | Pairing, resume, relay and limits over 127.0.0.1 and real Bonjour | `LinkKitTests` (45 tests) |
 | Transfer codec bounds and merge | `ConnectionTransferTests` |
@@ -274,6 +278,7 @@ Verified on this Mac, with no camera and no second device:
 
 ## Not yet verified, do not treat as done
 
+- Orb frame rate, real-camera scan latency and the fully distributed orientation experiment remain unverified. See [the plan](screon-orb.md).
 - **Halo pairing has never been run between two real devices.** No real camera has read a halo from a real screen: exposure,
   focus, moire, refresh-rate beating and the colour response of real sensors are untested, and the detector thresholds and the
   camera's exposure bias (-1.5 EV) are first guesses. Time to scan is unmeasured.

@@ -1,11 +1,11 @@
-# Pairing with a halo
+# Pairing with Screon Orb
 
 How an iPhone or iPad pairs with a Mac running **Screon Link**, and how two iOS devices hand saved computers to each other.
 This is Screon's own protocol; nothing here describes Apple's server. What is verified, and how, is in `app-status.md`.
 
 ## The idea
 
-A screen shows a *halo*: a few thousand drifting particles. A camera reads about 60 bytes from it. Those bytes are not the
+A screen shows an *orb*, a rotating particle globe carrying the Halo optical code. A camera reads about 60 bytes from it. Those bytes are not the
 data being shared; they are what the two devices need to find each other on the local network and to trust the first
 connection. Everything else travels over that connection, encrypted.
 
@@ -25,17 +25,16 @@ Geometry, in units of the halo radius: four data bands at 0.50, 0.63, 0.76 and 0
 three warm anchors at radius 1.02, at 0°, 120° and 205°. Each cell is a swarm of 22 particles. Nothing marks the cells; the scanner
 averages each cell's area.
 
-What the eye sees is a globe: 12,000 dots on a sphere that turns on a tilted, slowly wobbling axis (near dots in front of far
-ones, a bright rim), cyan and violet bands drifting across it, a few twinkling highlights, and sixteen comets running along its
-surface. The bands are bright streaks on that globe. The globe steps back where a band lies, and every decorative sprite is
-bounded so that over any cell it adds a limited amount of light (`decorationLeavesTheComparisonReadable`); it adds to both cells
-of a pair alike and only flattens the comparison, it never flips it. Comets and highlights stay cyan, violet or white: warm
-colour is reserved for the anchors, which the detector looks for.
+The [orb](screon-orb.md) extends to radius 1.08, so the three registration clusters
+sit inside the visible shell. Its 15,700 decorative points rotate as a rigid body.
+A feathered projection mask limits their contribution to sample windows and protects
+registration clusters. The 4,928 carrier particles stay in projection space. Legacy
+Halo images use the same cell and anchor positions, with different artwork and colours.
 
 Every cell pair carries two bits at once:
 
 - **luminance**: which of the two cells is bright (the dim one is at 22%);
-- **hue**: which of the two is cyan and which is violet.
+- **hue**: which of the two is cyan and which is near white (violet on legacy displays).
 
 Both are comparisons between neighbours, so screen brightness, exposure and ambient light cancel out. A frame is 28 bytes:
 
@@ -59,7 +58,7 @@ PairingMessage (60 B) = version/role (1) | secret (16) | rendezvous (4) | finger
 `secret` is random, single use and expires after 60 seconds. `rendezvous` is the random Bonjour instance name and also seeds how
 that halo moves. `fingerprint` names the showing device's identity key; `commitment` binds the ephemeral key it will use.
 
-**Scanning.** The anchors are the only warm lights in a halo. The detector finds compact warm blobs, tries every way of naming
+**Scanning.** Registration clusters are more saturated than the champagne highlights. The detector finds compact warm blobs, tries every way of naming
 three of them as the anchors, keeps the least distorted affine poses, samples the 224 cells under each, and lets the
 error-correcting code decide. Camera input is treated as hostile: fixed sizes, no allocation driven by content, a frame that
 contradicts earlier ones resets the receiver.

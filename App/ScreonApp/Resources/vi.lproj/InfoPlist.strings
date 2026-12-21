@@ -1,5 +1,5 @@
 /* Vietnamese translation of Info.plist strings. */
 
 "NSLocalNetworkUsageDescription" = "Ứng dụng cần truy cập mạng cục bộ để tìm và kết nối tới máy Mac của bạn.";
-"NSCameraUsageDescription" = "Screon dùng camera để quét vầng hạt hiển thị trên máy Mac hoặc trên thiết bị khác khi ghép đôi.";
+"NSCameraUsageDescription" = "Screon dùng camera để quét quả cầu hiển thị trên máy Mac hoặc trên thiết bị khác khi ghép đôi.";
 "NSFaceIDUsageDescription" = "Screon xác nhận đó là bạn trước khi gửi mật khẩu đã lưu sang thiết bị khác.";

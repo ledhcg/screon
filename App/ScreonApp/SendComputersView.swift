@@ -69,14 +69,14 @@ struct SendComputersView: View {
                 Toggle("Include passwords", isOn: $includePasswords)
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Passwords leave this device only if you turn this on, and only over the encrypted connection to the device that scans the halo. They are stored in its Keychain.")
+                    Text("Passwords leave this device only if you turn this on, and only over the encrypted connection to the device that scans the orb. They are stored in its Keychain.")
                     if linkedCount > 0 {
-                        Text("Macs paired through Screon Link are not sent. Scan each Mac's halo on the other device instead.")
+                        Text("Macs paired through Screon Link are not sent. Scan each Mac's orb on the other device instead.")
                     }
                 }
             }
             Section {
-                Button("Show Halo") { Task { await begin() } }
+                Button("Show Orb") { Task { await begin() } }
                     .disabled(sendable.isEmpty)
             } footer: {
                 if sendable.isEmpty { Text("There are no saved computers to send yet.") }
@@ -90,7 +90,7 @@ struct SendComputersView: View {
             HaloView(message: message, phase: phase)
                 .frame(maxWidth: 420)
                 .padding(.horizontal, 12)
-            Text(phase == .waiting ? "On the other device, open Screon and tap Scan a Halo." : "Sending…")
+            Text(phase == .waiting ? "On the other device, open Screon and tap Scan an Orb." : "Sending…")
                 .font(.headline)
                 .multilineTextAlignment(.center)
             Text("Keep this screen facing the other device's camera.")
@@ -102,7 +102,7 @@ struct SendComputersView: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(.white)
-        .background(Color(red: 0.016, green: 0.024, blue: 0.035).ignoresSafeArea())
+        .background(Color(red: 0.008, green: 0.035, blue: 0.043).ignoresSafeArea())
         .toolbarColorScheme(.dark, for: .navigationBar)
     }
 

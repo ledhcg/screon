@@ -2,7 +2,7 @@
 public struct CellSample: Sendable, Equatable {
     /// Mean brightness, 0...1.
     public var luminance: Float
-    /// Position on the cyan-violet axis: `(R - G) / (R + G)`. Cyan is negative, violet positive.
+    /// Position on the red-green axis: `(R - G) / (R + G)`. Cyan is negative, near white or violet positive.
     public var chroma: Float
 
     public init(luminance: Float = 0, chroma: Float = 0) {

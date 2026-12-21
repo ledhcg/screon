@@ -137,7 +137,7 @@ struct ScanView: View {
     private var title: String {
         switch stage {
         case .starting: String(localized: "Starting the camera…")
-        case .searching: String(localized: "Put the halo inside the circle")
+        case .searching: String(localized: "Put the orb inside the circle")
         case .reading: String(localized: "Hold still…")
         case .connecting: String(localized: "Connecting…")
         case .done(let text): text
@@ -152,9 +152,9 @@ struct ScanView: View {
         case .starting, .connecting, .done: ""
         case .searching:
             String(localized: "On your Mac, open Screon Link and choose Pair a Device. To copy computers from another iPhone or iPad, open Send to Another Device there.")
-        case .reading: String(localized: "Reading the halo.")
+        case .reading: String(localized: "Reading the orb.")
         case .failed(let reason): reason
-        case .cameraDenied: String(localized: "Allow camera access in Settings to scan a halo. You can still add a computer by typing its address.")
+        case .cameraDenied: String(localized: "Allow camera access in Settings to scan an orb. You can still add a computer by typing its address.")
         case .cameraUnavailable: String(localized: "This device has no camera Screon can use. Add the computer by typing its address instead.")
         }
     }
@@ -260,7 +260,7 @@ private struct ProgressRing: View {
                 let end = Double(index + 1) / Double(needed) - 0.012
                 Circle()
                     .trim(from: start, to: end)
-                    .stroke(color(index), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .stroke(color(index), style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
         }
@@ -268,7 +268,7 @@ private struct ProgressRing: View {
 
     private func color(_ index: Int) -> Color {
         if failed { return Color(red: 1, green: 0.45, blue: 0.4).opacity(0.8) }
-        guard index < collected else { return .white.opacity(0.22) }
-        return finished ? Color(red: 0.62, green: 0.94, blue: 0.78) : Color(red: 0.38, green: 0.83, blue: 0.87)
+        guard index < collected else { return .white.opacity(collected == 0 ? 0.30 : 0.15) }
+        return finished ? Color(red: 0.62, green: 0.94, blue: 0.78) : Color(red: 0.26, green: 0.89, blue: 0.95)
     }
 }

@@ -2,10 +2,12 @@
 
 ## Unreleased
 
-- **Pair with a Mac by scanning a halo.** The new Mac helper, **Screon Link** (`Mac/`), shows an animated particle code; Screon
-  scans it with the camera ("Scan a Halo") and the two set up a pairing. Sessions to a paired Mac then run through an encrypted,
+## 1.0.0 (TestFlight build 6) - 2026-12-22
+
+- **Pair with a Mac by scanning an orb.** The new Mac helper, **Screon Link** (`Mac/`), shows a rotating cyan and gold particle globe; Screon
+  scans it with the camera ("Scan an Orb") and the two set up a pairing. Sessions to a paired Mac then run through an encrypted,
   authenticated tunnel instead of plain RFB. The Mac account password is still required. See `docs/pairing.md`.
-- **Send saved computers to another iPhone or iPad** ("Send to Another Device"): one device shows a halo, the other scans it.
+- **Send saved computers to another iPhone or iPad** ("Send to Another Device"): one device shows an orb, the other scans it.
   Passwords are sent only if chosen, after device authentication. Computers paired through Screon Link are not transferred.
 - New packages: `OpticalLink` (halo code, scanner), `PairingKit` (handshakes, encrypted channel), `LinkKit` (Bonjour, tunnel,
   trust store), `HaloDisplay` (Metal renderer, camera). The app now asks for camera access when scanning.

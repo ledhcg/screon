@@ -66,7 +66,7 @@ public struct HaloLevels: Sendable {
 
     /// Brightness per cell, `dimLevel...1`.
     public private(set) var luminance: [Float]
-    /// Hue per cell: 0 is cyan, 1 is violet.
+    /// Hue per cell: 0 is cyan, 1 is near white (violet on legacy displays).
     public private(set) var hue: [Float]
 
     public init() {

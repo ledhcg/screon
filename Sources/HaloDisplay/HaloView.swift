@@ -7,9 +7,9 @@ import SwiftUI
 public enum HaloPhase: Sendable, Equatable {
     /// Showing a code and waiting for a scanner.
     case waiting
-    /// A scanner has read the code and the handshake is under way: the bands pull in, the core spins up.
+    /// A scanner has read the code and the handshake is under way: gold highlights brighten.
     case engaged
-    /// Paired: the data fades out and the core gathers.
+    /// Paired: the optical signal stops.
     case completed
 }
 
@@ -24,7 +24,6 @@ public final class HaloMetalView: MTKView, MTKViewDelegate {
     private var lastTick: CFTimeInterval?
     private var motionTime = 0.0
     private var tighten: Float = 0
-    private var completion: Float = 0
 
     public init() {
         let device = MTLCreateSystemDefaultDevice()
@@ -33,7 +32,7 @@ public final class HaloMetalView: MTKView, MTKViewDelegate {
         colorPixelFormat = .bgra8Unorm
         clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         framebufferOnly = true
-        preferredFramesPerSecond = 60
+        preferredFramesPerSecond = ProcessInfo.processInfo.isLowPowerModeEnabled ? 30 : 60
         delegate = self
         #if canImport(UIKit)
         isOpaque = false
@@ -64,9 +63,8 @@ public final class HaloMetalView: MTKView, MTKViewDelegate {
         // Ease towards the phase's targets so a state change reads as a gesture, not a cut.
         let rate = Float(1 - exp(-delta * 5))
         tighten += ((phase == .waiting ? 0 : 1) - tighten) * rate
-        completion += ((phase == .completed ? 1 : 0) - completion) * Float(1 - exp(-delta * 3))
 
-        let appearance = HaloAppearance(motionTime: motionTime, tighten: tighten, completion: completion)
+        let appearance = HaloAppearance(motionTime: motionTime, tighten: tighten, completion: phase == .completed ? 1 : 0)
         guard let commandBuffer = renderer.draw(into: pass, size: drawableSize, time: now, appearance: appearance) else { return }
         commandBuffer.present(drawable)
         commandBuffer.commit()

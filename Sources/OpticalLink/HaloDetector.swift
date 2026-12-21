@@ -42,7 +42,7 @@ public struct HaloPose: Sendable, Equatable {
 
 /// Finds halos in camera images and measures their cells.
 ///
-/// The three anchors are the only warm lights in a halo, so the search is: find compact warm blobs, try every way of naming three
+/// The three anchors stand out against the less saturated gold ridges: find compact warm blobs, try every way of naming three
 /// of them as the anchors, and keep the namings whose implied view is the least distorted. The caller confirms a candidate by
 /// decoding it; a wrong one cannot pass the error-correcting code and checksum.
 public struct HaloDetector: Sendable {

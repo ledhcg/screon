@@ -60,7 +60,7 @@ struct ConnectionView: View {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
-                        Button("Scan a Halo", systemImage: "viewfinder") { isScanning = true }
+                        Button("Scan an Orb", systemImage: "viewfinder") { isScanning = true }
                         Button("Send to Another Device", systemImage: "arrow.up.forward.circle") { isSending = true }
                     } label: {
                         Image(systemName: "plus.viewfinder")
