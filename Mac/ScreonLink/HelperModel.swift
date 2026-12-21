@@ -143,6 +143,15 @@ final class HelperModel {
     /// Connects an authenticated device to this Mac's Screen Sharing. The helper only moves bytes: signing in to the Mac
     /// still happens between the device and Screen Sharing itself.
     private func serve(_ session: LinkSession) async {
+        // Registered before anything else is awaited: removing the device from now on closes this session, including while it is
+        // still connecting to Screen Sharing. `remove` takes the device out of the trust store first and closes sessions second, so a
+        // session that registers after the closing is caught by the trust check before relaying.
+        let token = await sessions.register(fingerprint: session.peerFingerprint, stream: session.stream)
+        await relay(session)
+        await sessions.unregister(token)
+    }
+
+    private func relay(_ session: LinkSession) async {
         guard session.request == .remoteControl else {
             await session.stream.close()
             return
@@ -164,6 +173,12 @@ final class HelperModel {
             await session.stream.close()
             return
         }
+        // The device may have been removed while this session was connecting.
+        guard await trust?.publicKey(forFingerprint: session.peerFingerprint) != nil else {
+            await target.close()
+            await session.stream.close()
+            return
+        }
         do {
             try await session.stream.write(hello)
         } catch {
@@ -173,9 +188,7 @@ final class HelperModel {
         }
         screenSharing = .on
         activeSessions += 1
-        let token = await sessions.register(fingerprint: session.peerFingerprint, stream: session.stream)
         await LinkRelay.run(session.stream, target)
-        await sessions.unregister(token)
         activeSessions -= 1
     }
 

@@ -5,6 +5,8 @@ import RFBKit
 ///
 /// Removing a device from the trust store stops new connections, but a session already running is a connection the device
 /// authenticated earlier. Without this registry it would keep working after the owner removed the device. `closeAll` ends them.
+///
+/// Register a session as early as possible: one that is not yet registered when `closeAll` runs is not closed by it.
 public actor LinkSessionRegistry {
     private var streams: [UUID: (fingerprint: Data, stream: any ByteStream)] = [:]
 
