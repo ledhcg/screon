@@ -22,12 +22,15 @@ public struct DiscoveredHost: Identifiable, Hashable, Sendable {
 
 extension SavedConnection.Target {
     /// Endpoint for `NWConnection` to connect to. The system resolves a Bonjour service at connect time.
-    public var endpoint: NWEndpoint {
+    /// `nil` for a computer reached through its helper: that path has no fixed endpoint and goes through `LinkKit`.
+    public var endpoint: NWEndpoint? {
         switch self {
         case .host(let host, let port):
             .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port) ?? .any)
         case .bonjour(let name, let type, let domain):
             .service(name: name, type: type, domain: domain, interface: nil)
+        case .helper:
+            nil
         }
     }
 }

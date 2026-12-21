@@ -18,6 +18,10 @@ struct ConnectionView: View {
     @State private var connectingName = ""
     /// Saved computer just connected with its saved password, so on failure we can offer to re-enter the password.
     @State private var lastSaved: SavedConnection?
+    @State private var isScanning = false
+    @State private var isSending = false
+    /// What the last scan brought in, shown once.
+    @State private var scanNotice: String?
     @FocusState private var addressFocused: Bool
 
     private var sections: ComputerList.Sections {
@@ -53,6 +57,37 @@ struct ConnectionView: View {
                 }
             }
             .navigationTitle("Screon")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button("Scan an Orb", systemImage: "viewfinder") { isScanning = true }
+                        Button("Send to Another Device", systemImage: "arrow.up.forward.circle") { isSending = true }
+                    } label: {
+                        Image(systemName: "plus.viewfinder")
+                    }
+                    .accessibilityLabel("Pair or transfer")
+                    .accessibilityIdentifier("link-menu")
+                }
+            }
+            .fullScreenCover(isPresented: $isScanning) {
+                ScanView(model: model) { outcome in
+                    isScanning = false
+                    switch outcome {
+                    case .pairedMac(let publicKey, let name)?:
+                        // Paired, but Screen Sharing still wants a Mac account: ask for it now, through the new tunnel.
+                        lastSaved = nil
+                        login = LoginRequest(target: .helper(publicKey: publicKey, name: name), name: name, username: "")
+                    case .received(let count)? where count > 0:
+                        scanNotice = String(localized: "\(count) computers added")
+                    default:
+                        break
+                    }
+                }
+            }
+            .sheet(isPresented: $isSending) { SendComputersView(model: model) }
+            .alert(scanNotice ?? "", isPresented: Binding(get: { scanNotice != nil }, set: { if !$0 { scanNotice = nil } })) {
+                Button("OK", role: .cancel) {}
+            }
             .onAppear { browser.start() }
             .onDisappear { browser.stop() }
             .overlay { if controller.state == .connecting && login == nil { connectingCard } }
@@ -333,6 +368,10 @@ struct LoginSheet: View {
     }
 
     private var isConnecting: Bool { controller.state == .connecting }
+    private var isLinked: Bool {
+        if case .helper = request.target { return true }
+        return false
+    }
     private var canConnect: Bool { !password.isEmpty && !isConnecting }
 
     private var failure: String? {
@@ -385,7 +424,7 @@ struct LoginSheet: View {
                 Section {
                     Toggle("Remember password in Keychain", isOn: $remember)
                 } footer: {
-                    Text("The password stays only in this device's Keychain and is not synced to iCloud.\n\n\(ConnectionSecurityNotice.loginFooter)")
+                    Text("The password stays only in this device's Keychain and is not synced to iCloud.\n\n\(isLinked ? ConnectionSecurityNotice.linkedLoginFooter : ConnectionSecurityNotice.loginFooter)")
                 }
                 .disabled(isConnecting)
             }

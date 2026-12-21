@@ -1,0 +1,29 @@
+/* Vietnamese translation of Screon Link. The key is the English sentence used in code. */
+
+"A paired device is controlling this Mac." = "Một thiết bị đã ghép đôi đang điều khiển máy Mac này.";
+"Cancel" = "Huỷ";
+"Connecting…" = "Đang kết nối…";
+"Done" = "Xong";
+"In Screon, tap Scan a Mac and hold the camera over this window." = "Trong Screon, chạm Quét máy Mac rồi đưa camera vào cửa sổ này.";
+"Keep the device nearby for a moment." = "Giữ thiết bị ở gần trong giây lát.";
+"No paired devices yet." = "Chưa có thiết bị nào được ghép đôi.";
+"Open Sharing Settings" = "Mở cài đặt Chia sẻ";
+"Pair Another" = "Ghép thiết bị khác";
+"Pair a Device" = "Ghép đôi thiết bị";
+"Pair a Device…" = "Ghép đôi thiết bị…";
+"Paired devices" = "Thiết bị đã ghép đôi";
+"Paired with %@" = "Đã ghép đôi với %@";
+"Point your iPhone or iPad at the orb" = "Đưa iPhone hoặc iPad về phía quả cầu";
+"Quit" = "Thoát";
+"Ready for your paired devices." = "Sẵn sàng cho các thiết bị đã ghép đôi.";
+"Remove" = "Gỡ";
+"Remove this device?" = "Gỡ thiết bị này?";
+"Screen Sharing is off on this Mac. Pairing works, but there is nothing to connect to until you turn it on." = "Chia sẻ màn hình đang tắt trên máy Mac này. Vẫn ghép đôi được, nhưng chưa có gì để kết nối cho tới khi bạn bật nó.";
+"Screen Sharing is off. Turn it on in System Settings › General › Sharing." = "Chia sẻ màn hình đang tắt. Hãy bật trong Cài đặt hệ thống › Cài đặt chung › Chia sẻ.";
+"Screon Link" = "Screon Link";
+"Screon Link could not start. Quit and open it again." = "Screon Link không khởi động được. Hãy thoát rồi mở lại.";
+"The orb changes every minute and works once." = "Quả cầu đổi mỗi phút và chỉ dùng được một lần.";
+"This device can now reach your Mac through an encrypted connection. It will still ask for your Mac account password." = "Thiết bị này giờ có thể tới máy Mac của bạn qua kết nối đã mã hoá. Nó vẫn sẽ hỏi mật khẩu tài khoản Mac của bạn.";
+"Undo" = "Hoàn tác";
+"Unnamed device" = "Thiết bị chưa đặt tên";
+"%@ will have to scan a new orb before it can reach this Mac again." = "%@ sẽ phải quét một quả cầu mới thì mới tới được máy Mac này lần nữa.";

@@ -29,6 +29,9 @@
 
 - Only Apple's type 30 login protects your credentials. **The screen, keystrokes and clipboard travel
   unencrypted over RFB.** Use it on a network you trust, or tunnel it (for example over SSH or a VPN).
+- Pairing with the optional Mac helper, Screon Link, changes that for paired Macs: the session runs in an encrypted tunnel
+  and the Mac is authenticated. The Mac account password is still required, and port 5900 stays open to other clients.
+  This has not yet been tested between real devices; see [docs/pairing.md](docs/pairing.md).
 - VNC authentication (type 2) uses DES and is weak by design. Prefer an account login (type 30).
 - Logging in with a username while the server only offers VNC authentication is refused rather than silently
   downgraded. Leave the username empty if you really want VNC-password login. Weak logins show a warning during the
@@ -80,8 +83,13 @@ Sources/
   RemoteDisplay/  viewport geometry, Metal renderer, UIKit view
   InputKit/       keyboard / touch / pencil mapping (pure logic)
   SessionKit/     reconnect policy, clipboard bridge, stream quality
+  OpticalLink/    halo code: the animated optical code used for pairing, and its scanner (pure logic)
+  PairingKit/     pairing handshakes and the encrypted channel (CryptoKit, no I/O)
+  LinkKit/        Bonjour, encrypted tunnel, trust store, relay
+  HaloDisplay/    Metal renderer and camera scanner for halo codes
   ConnectionKit/  saved computers, Bonjour browser, validation
 App/              SwiftUI iPhone/iPad app, UI tests
+Mac/              Screon Link, the optional Mac helper for pairing and encrypted sessions
 Tools/            rfbprobe (diagnostics), mock-rfb-server and replay-check (test helpers)
 docs/             protocol notes and app status
 ```

@@ -24,12 +24,15 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>ITSAppUsesNonExemptEncryption</key>
-	<false/>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_rfb._tcp</string>
+		<string>_screon-link._tcp</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Screon uses the camera to scan the orb shown on your Mac or on another device when pairing.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Screon confirms it's you before sending saved passwords to another device.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Screon needs local network access to find and connect to your Mac.</string>
 	<key>UIApplicationSceneManifest</key>

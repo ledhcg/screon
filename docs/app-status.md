@@ -1,6 +1,6 @@
 # iPhone/iPad app status
 
-Updated: 2026-12-20. The app is named **Screon**, version **1.0.0**, and its bundle id is `com.ledinhcuong.screon`.
+Updated: 2026-12-22. The app is named **Screon**, version **1.0.0** (build 6), and its bundle id is `com.ledinhcuong.screon`.
 
 ## Localization
 
@@ -185,7 +185,9 @@ Fixed, each with a test (`AuditFixTests`, `CommandHeldTests`, `SensitiveClipboar
 | The password stayed in memory after a failed connection | Low | Clear the request on failure |
 | VoiceOver did not know whether the keyboard/extra-key button was on | Low | Added the "selected" state; the collapsed pill also reads out the state |
 
-Not fixed (with reasons): possible tearing when `replace(region:)` writes the texture while the GPU is reading (needs double buffering, not seen in practice); `unsafeFlags(["-O"])` makes the package unusable as a version-based dependency (the app uses the package locally so it is unaffected); `ITSAppUsesNonExemptEncryption` is a legal declaration about encryption (DH, AES, DES only for authentication), which the publisher must decide.
+Export compliance for build 6 is deferred to the publisher in App Store Connect. Paired sessions use an encrypted channel.
+
+Not fixed (with reasons): possible tearing when `replace(region:)` writes the texture while the GPU is reading (needs double buffering, not seen in practice); `unsafeFlags(["-O"])` makes the package unusable as a version-based dependency (the app uses the package locally so it is unaffected).
 
 Log check: the `screensharingd`/`ScreensharingAgent` logs from the past 3 hours (67,239 lines) contain no protocol error caused by the app; "Connection reset by peer" and "No such process" are what the server records when test sessions are cut off. Crash logs: the iPad has no report for the app; the iPhone has one JetsamEvent listing the app (suspended, 29 MB, **not** killed; the largest process was Facebook).
 
@@ -256,7 +258,35 @@ A vertical bar beside the Mac screen (iPad: on the left, on by default; iPhone: 
   - `rfbprobe --apple-raw FILE --apple-gesture-test X,Y` sends arbitrary hex payloads (each line `delay_ms hex`), used to try variants.
 - Still unknown: the x, y coordinates while scaled down on the server side (same question as for `PointerEvent`); type 4 (smart zoom) and 6 (swipe) not tried.
 
+## Screon Orb pairing and Screon Link (2026-12-22)
+
+Verified on this Mac, with no camera and no second device:
+
+| What | Evidence |
+|---|---|
+| Reed-Solomon matches independent references and repairs every mix within capacity | `ReedSolomonTests` (published QR example, Python vectors, 600 random damage patterns) |
+| Any window of the frame sequence rebuilds the message within 7 frames | `FountainTests` |
+| A frame survives 7 wrong bytes, a blanked quarter, loss of colour, noise; hostile samples never complete | `ReceiverTests` |
+| The detector reads a drawn halo at any rotation, small, large, tilted, noisy, washed out, next to warm lights | `DetectorTests` (software camera) |
+| The orb closes its loop, stays centred, separates motion from the symbol clock and disables the signal at completion | `SphereTests` |
+| The scanner reads the orb at twelve motion phases, including smaller, rotated and tilted views with noise | `DetectorTests.readsOrbAtDifferentPhases` (software camera) |
+| Metal output at 280, 512 and 1100 px decodes, including while engaged and with motion frozen. Completed frames do not lock | `RendererScanTests` (7 tests passed on iOS Simulator) |
+| All three handshakes, wrong secret, tampering, replay, fuzzing | `PairingKitTests` (74 tests) |
+| Pairing, resume, relay and limits over 127.0.0.1 and real Bonjour | `LinkKitTests` (45 tests) |
+| Transfer codec bounds and merge | `ConnectionTransferTests` |
+| The iOS app builds for the simulator; Screon Link builds, starts in its sandbox, creates its identity and listens | `xcodebuild`, launch on this Mac |
+
+See [Orb v2 results](orb-v2-plan.md) for synthetic scan latency and distance limits.
+
 ## Not yet verified, do not treat as done
+
+- Orb frame rate, real-camera scan latency and the fully distributed orientation experiment remain unverified. See [the v2 plan](orb-v2-plan.md).
+- **Halo pairing has never been run between two real devices.** No real camera has read a halo from a real screen: exposure,
+  focus, moire, refresh-rate beating and the colour response of real sensors are untested, and the detector thresholds and the
+  camera's starting bias (-1.5 EV, adaptive where supported) require calibration. Physical scan time is unmeasured.
+- The scan screen, the send screen and Screon Link's windows have only been compiled, not looked at or operated.
+- An RFB session through the helper tunnel has not been run end to end (each half is tested separately).
+- Photosensitivity safety of the halo has not been measured.
 
 - **No real mouse/keys have been sent to a real Mac from this machine** (it is a working machine). Every input check on a real device used the fake server. It is also **unknown** whether the Apple server understands `Meta_L` (0xFFE7) as the Command key (see `KeysymMapper.commandLeft`). The app sends exactly `Meta_L`, measured with the fake server. A trial with a person sitting next to it is needed.
 - **Two-finger scroll and pinch to zoom** on a real device: Device Hub does not turn mouse scroll or pinch into touch gestures, so there are only `TouchMapper` unit tests.
@@ -346,3 +376,10 @@ keyboard), a floating or split iPad keyboard, tap-then-drag at the real 0.3 s wi
 because XCUITest is slower than a finger), the compact layout in Slide Over, and a real Mac.
 The UI tests pin `RFB_TOUCH_MODE=direct` and `RFB_TOOLBAR_COLLAPSED=0` because the iPhone defaults changed, and read the mock server's
 address from `TEST_RUNNER_RFB_TEST_HOST` (default `127.0.0.1`) so they also run on a device.
+
+
+### Orb v2 beta distribution (2026-12-22)
+
+iOS 1.0.0 (7) uploaded successfully and appeared as Processing in TestFlight.
+Screon Link 1.0.0 (2) was archived, installed in /Applications and launched.
+See [Orb v2 verification and distribution](orb-v2-plan.md).

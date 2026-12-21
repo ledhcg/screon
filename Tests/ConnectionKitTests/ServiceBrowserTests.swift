@@ -106,7 +106,7 @@ struct ServiceBrowserLiveTests {
         defer { listener.cancel() }
 
         let target = DiscoveredHost(name: name).target
-        let stream = NWByteStream(endpoint: target.endpoint)
+        let stream = NWByteStream(endpoint: try #require(target.endpoint))
         try await stream.connect(waitingPatience: .seconds(10))
         let hello = try await stream.read(exactly: 12)
         #expect(String(data: hello, encoding: .utf8) == "RFB 003.008\n")

@@ -2,6 +2,12 @@
 [extend]
 useDefault = true
 
-[allowlist]
+[[allowlists]]
 description = "Cryptographic test vectors (public/random AES keys generated with OpenSSL), not secrets"
 paths = ['''Tests/.*Vectors\.swift''']
+
+# Declarations of key-typed properties in the pairing code. The rule matches the word "PrivateKey" in a type name; no key material is present.
+[[allowlists]]
+description = "PairingKit key property declarations"
+paths = ['''Sources/PairingKit/(Identity|KeySchedule)\.swift''']
+regexes = ['''(private|let) +(let +)?(key|privateKey): +(P256|Curve25519)\.''']

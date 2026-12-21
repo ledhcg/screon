@@ -318,10 +318,19 @@ final class SessionController {
             var connectedAt: ContinuousClock.Instant?
             do {
                 let depth = qualityMode.colorDepth
-                let opened = try await RFBConnection.open(
-                    endpoint: request.target.endpoint, credentials: RFBCredentials(username: request.username, password: request.password),
-                    pixelFormat: depth.pixelFormat
-                )
+                let credentials = RFBCredentials(username: request.username, password: request.password)
+                let opened: RFBSession
+                var isLinked = false
+                if case .helper(let publicKey, let helperName) = request.target {
+                    // Through the paired Mac's helper: the tunnel authenticates the Mac and encrypts everything, RFB runs inside it.
+                    let tunnel = try await LinkedMac.open(publicKey: publicKey, name: helperName)
+                    opened = try await RFBConnection.open(over: tunnel, credentials: credentials, pixelFormat: depth.pixelFormat)
+                    isLinked = true
+                } else if let endpoint = request.target.endpoint {
+                    opened = try await RFBConnection.open(endpoint: endpoint, credentials: credentials, pixelFormat: depth.pixelFormat)
+                } else {
+                    throw RFBError.malformed("connection target has no endpoint")
+                }
                 sessionDepth = depth
                 current = opened
                 guard !Task.isCancelled else {
@@ -331,7 +340,7 @@ final class SessionController {
                 session = opened
                 name = opened.serverInfo.name
                 state = .connected(name: name)
-                securityWarning = ConnectionSecurityNotice.sessionWarning(for: opened.securityType)
+                securityWarning = ConnectionSecurityNotice.sessionWarning(for: opened.securityType, encrypted: isLinked)
                 isApplyingQuality = false
                 connectedAt = .now
                 clipboard.sessionStarted(flavor: opened.flavor) { [weak self] messages in self?.session?.post(messages) }
@@ -361,7 +370,7 @@ final class SessionController {
                 guard everConnected else {
                     stopNetworkWatch()
                     self.request = nil // do not keep the password in memory after failing
-                    state = .failed(ConnectionFailureMessage.text(for: error, hasUsername: hasUsername))
+                    state = .failed(LinkedMac.failureMessage(for: error) ?? ConnectionFailureMessage.text(for: error, hasUsername: hasUsername))
                     return
                 }
                 if reconnectingForQuality {

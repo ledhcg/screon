@@ -13,6 +13,10 @@ let package = Package(
         .library(name: "ConnectionKit", targets: ["ConnectionKit"]),
         .library(name: "SessionKit", targets: ["SessionKit"]),
         .library(name: "Localization", targets: ["Localization"]),
+        .library(name: "OpticalLink", targets: ["OpticalLink"]),
+        .library(name: "HaloDisplay", targets: ["HaloDisplay"]),
+        .library(name: "PairingKit", targets: ["PairingKit"]),
+        .library(name: "LinkKit", targets: ["LinkKit"]),
     ],
     targets: [
         .systemLibrary(name: "CZlib", path: "Sources/CZlib"),
@@ -44,12 +48,24 @@ let package = Package(
             name: "SessionKit", dependencies: ["RFBKit", "InputKit", "Localization"],
             resources: [.process("Resources")]
         ),
+        // Halo codes: the animated optical code a device shows to pair with another. Pure logic, no UI.
+        .target(name: "OpticalLink"),
+        // Metal renderer, SwiftUI view and camera scanner for halo codes. Shared by the iOS app and the Mac helper.
+        .target(name: "HaloDisplay", dependencies: ["OpticalLink"]),
+        // Device pairing: handshakes and the encrypted record channel. CryptoKit only, no I/O.
+        .target(name: "PairingKit", dependencies: ["RFBCrypto"]),
+        // Pairing over the local network: listener, client, encrypted byte stream, trust store, relay.
+        .target(name: "LinkKit", dependencies: ["PairingKit", "OpticalLink", "RFBKit", "RFBCrypto"]),
         .executableTarget(
             name: "rfbprobe",
             dependencies: ["RFBKit"],
             path: "Tools/rfbprobe"
         ),
         .testTarget(name: "RFBCryptoTests", dependencies: ["RFBCrypto"]),
+        .testTarget(name: "OpticalLinkTests", dependencies: ["OpticalLink"]),
+        .testTarget(name: "HaloDisplayTests", dependencies: ["HaloDisplay", "OpticalLink"]),
+        .testTarget(name: "PairingKitTests", dependencies: ["PairingKit", "RFBCrypto"]),
+        .testTarget(name: "LinkKitTests", dependencies: ["LinkKit", "PairingKit", "OpticalLink", "RFBKit"]),
         .testTarget(name: "RFBKitTests", dependencies: ["RFBKit", "RFBCrypto"]),
         .testTarget(name: "RemoteDisplayTests", dependencies: ["RemoteDisplay", "RFBKit", "Localization"]),
         .testTarget(name: "InputKitTests", dependencies: ["InputKit", "RFBKit", "Localization"]),
