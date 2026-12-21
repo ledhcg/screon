@@ -94,5 +94,8 @@ connections at a time, a deadline on every read, handshake messages of at most 5
   offers Undo.
 - Sessions through a paired helper are encrypted and the Mac is authenticated, which plain RFB with type 30 is not.
 - **Not changed:** Screen Sharing still asks for the Mac account password. Port 5900 stays open to other clients on the network.
+- **Local listener on 5900:** the helper relays to whatever listens on `127.0.0.1:5900`. It refuses a server that does not announce
+  `RFB 003.889` like Apple's, but a local process that copies that line passes, and a sandboxed app cannot see who owns the socket.
+  Such a process could receive the Mac account login, because type 30 does not authenticate the server.
 - **Known gaps:** anyone on the network can make a code expire early by connecting to it (pairing is delayed, never hijacked).
   The pose is affine, so a strongly tilted or very close screen may not read. There is no fallback UI yet when scanning fails.

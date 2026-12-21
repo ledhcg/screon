@@ -40,6 +40,8 @@ final class HelperModel {
     @ObservationIgnored private var host: LinkHost?
     @ObservationIgnored private var trust: FileTrustStore?
     @ObservationIgnored private var started = false
+    /// Live sessions by device, so removing a device also ends what it has open.
+    @ObservationIgnored private let sessions = LinkSessionRegistry()
 
     private static let log = Logger(subsystem: "com.ledinhcuong.screon.link", category: "helper")
 
@@ -110,6 +112,8 @@ final class HelperModel {
     func remove(_ peer: TrustedPeer) async {
         try? await trust?.remove(fingerprint: peer.fingerprint)
         devices = await trust?.all() ?? []
+        // Removing a device must cut it off now, not only the next time it tries to connect.
+        await sessions.closeAll(fingerprint: peer.fingerprint)
     }
 
     private func handle(_ event: LinkHost.Event) async {
@@ -151,10 +155,45 @@ final class HelperModel {
             await session.stream.close()
             return
         }
+        // Any local process can listen on port 5900 and a Mac account password would travel to it, so a server that does not
+        // announce itself the way Apple's Screen Sharing does is refused before a single byte reaches the device. This is a sanity
+        // check, not proof: a process that copies the announcement passes it, and a sandboxed app cannot see who owns the socket.
+        guard let hello = await Self.readHello(from: target), hello == Self.appleHello else {
+            screenSharing = .off
+            await target.close()
+            await session.stream.close()
+            return
+        }
+        do {
+            try await session.stream.write(hello)
+        } catch {
+            await target.close()
+            await session.stream.close()
+            return
+        }
         screenSharing = .on
         activeSessions += 1
+        let token = await sessions.register(fingerprint: session.peerFingerprint, stream: session.stream)
         await LinkRelay.run(session.stream, target)
+        await sessions.unregister(token)
         activeSessions -= 1
+    }
+
+    /// The version line Apple's Screen Sharing sends first (`docs/protocol-notes.md`).
+    nonisolated static let appleHello = Data("RFB 003.889\n".utf8)
+
+    /// The first line the server sends, or nil if nothing comes within a few seconds.
+    private static func readHello(from stream: NWByteStream) async -> Data? {
+        await withTaskGroup(of: Data?.self) { group in
+            group.addTask { try? await stream.read(exactly: 12) }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(5))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
     }
 
     /// Screen Sharing announces itself with an RFB version line. Anything else on that port is not it.
@@ -162,8 +201,8 @@ final class HelperModel {
         let stream = NWByteStream(host: "127.0.0.1", port: Self.screenSharingPort)
         let reachable: Bool = await withTaskGroup(of: Bool.self) { group in
             group.addTask {
-                guard (try? await stream.connect()) != nil, let hello = try? await stream.read(exactly: 4) else { return false }
-                return hello == Data("RFB ".utf8)
+                guard (try? await stream.connect()) != nil, let hello = try? await stream.read(exactly: 12) else { return false }
+                return hello == Self.appleHello
             }
             group.addTask {
                 try? await Task.sleep(for: .seconds(2))

@@ -9,6 +9,8 @@
   Passwords are sent only if chosen, after device authentication. Computers paired through Screon Link are not transferred.
 - New packages: `OpticalLink` (halo code, scanner), `PairingKit` (handshakes, encrypted channel), `LinkKit` (Bonjour, tunnel,
   trust store), `HaloDisplay` (Metal renderer, camera). The app now asks for camera access when scanning.
+- security: Screon Link refuses to relay to a local server that does not announce itself like Apple's Screen Sharing.
+- security: removing a paired device in Screon Link now also ends the sessions it has open, not only future ones.
 - security: saved-computer files gain a `helper` target; received transfers and camera frames are bounded and validated.
 
 ## 1.0.0 - 2026-12-20
