@@ -18,7 +18,8 @@ developer receives no data from the app.
   other devices.
 - **Settings** (quality, display, touch and clipboard modes) are stored in the app's preferences on your device.
 
-Deleting the app removes all of this. Passwords can also be removed by deleting the saved computer.
+Deleting the app removes the saved computers and settings. iOS may keep Keychain items after an app is deleted, so to
+erase a password, delete its saved computer in Screon first (this removes the password from the Keychain).
 
 ## Network access
 
