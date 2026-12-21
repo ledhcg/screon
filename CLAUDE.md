@@ -14,11 +14,16 @@ Sources/RemoteDisplay  viewport geometry, Metal renderer, ScreonView (UIKit)
 Sources/InputKit       keyboard/touch/pencil → RFB events. Pure logic, no UIKit
 Sources/SessionKit     reconnect policy, clipboard bridge, stream quality, user-facing messages. Pure logic
 Sources/ConnectionKit  saved computers (JSON), Bonjour browser, form validation
+Sources/OpticalLink    halo code (the animated optical pairing code): framing, Reed-Solomon, fountain, detector, scanner. Pure logic
+Sources/PairingKit     pairing handshakes and encrypted record channel. CryptoKit, sans-IO
+Sources/LinkKit        Bonjour host/client, SecureByteStream (a ByteStream), trust store, relay, device identity
+Sources/HaloDisplay    Metal halo renderer, SwiftUI view, camera scanner
 Sources/CZlib          system zlib module map
 Tools/rfbprobe         diagnostic CLI against a real server        Tools/mock-rfb-server  fake server for E2E tests (127.0.0.1)
 Tools/replay-check     independent Python ZRLE encoder/decoder
 App/                   SwiftUI app (project.yml = source of truth; the .xcodeproj is generated and git-ignored)
-docs/                  protocol-notes.md (what Apple's server does), app-status.md (what is verified)
+Mac/                   Screon Link, the Mac helper (own project.yml; menu bar app, sandboxed)
+docs/                  pairing.md (halo pairing design), protocol-notes.md (what Apple's server does), app-status.md (what is verified)
 ```
 Dependency direction: `App` → `SessionKit`/`RemoteDisplay`/`ConnectionKit` → `InputKit` → `RFBKit` → `RFBCrypto`. Never import upward.
 

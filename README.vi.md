@@ -26,6 +26,9 @@ Screen Sharing (RFB / VNC, gồm cả đăng nhập type 30 của Apple), thiế
 
 - Chỉ đăng nhập type 30 của Apple bảo vệ thông tin đăng nhập. **Màn hình, phím gõ và clipboard đi không mã hoá qua RFB.**
   Hãy dùng trong mạng tin cậy hoặc đi qua đường hầm (SSH, VPN).
+- Ghép đôi với app trợ giúp tuỳ chọn trên Mac, Screon Link, thay đổi điều đó cho các máy Mac đã ghép: phiên làm việc chạy trong
+  đường hầm đã mã hoá và máy Mac được xác thực. Vẫn cần mật khẩu tài khoản Mac, và cổng 5900 vẫn mở cho client khác.
+  Tính năng này chưa được thử giữa hai thiết bị thật; xem [docs/pairing.md](docs/pairing.md).
 - Xác thực VNC (type 2) dùng DES nên yếu. Nên dùng đăng nhập tài khoản (type 30).
 - Nếu đã nhập tên tài khoản mà server chỉ chào xác thực VNC, kết nối bị từ chối thay vì tự hạ cấp. Muốn dùng mật khẩu VNC
   thì để trống tên tài khoản. Đăng nhập yếu sẽ có cảnh báo suốt phiên.

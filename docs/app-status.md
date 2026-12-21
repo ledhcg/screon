@@ -256,7 +256,30 @@ A vertical bar beside the Mac screen (iPad: on the left, on by default; iPhone: 
   - `rfbprobe --apple-raw FILE --apple-gesture-test X,Y` sends arbitrary hex payloads (each line `delay_ms hex`), used to try variants.
 - Still unknown: the x, y coordinates while scaled down on the server side (same question as for `PointerEvent`); type 4 (smart zoom) and 6 (swipe) not tried.
 
+## Halo pairing and Screon Link (2026-12-22)
+
+Verified on this Mac, with no camera and no second device:
+
+| What | Evidence |
+|---|---|
+| Reed-Solomon matches independent references and repairs every mix within capacity | `ReedSolomonTests` (published QR example, Python vectors, 600 random damage patterns) |
+| Any window of the frame sequence rebuilds the message within 7 frames | `FountainTests` |
+| A frame survives 7 wrong bytes, a blanked quarter, loss of colour, noise; hostile samples never complete | `ReceiverTests` |
+| The detector reads a drawn halo at any rotation, small, large, tilted, noisy, washed out, next to warm lights | `DetectorTests` (software camera) |
+| What the Metal renderer draws is what the scanner reads; a completed halo no longer carries the secret | `RendererScanTests` (real GPU, read back) |
+| All three handshakes, wrong secret, tampering, replay, fuzzing | `PairingKitTests` (74 tests) |
+| Pairing, resume, relay and limits over 127.0.0.1 and real Bonjour | `LinkKitTests` (45 tests) |
+| Transfer codec bounds and merge | `ConnectionTransferTests` |
+| The iOS app builds for the simulator; Screon Link builds, starts in its sandbox, creates its identity and listens | `xcodebuild`, launch on this Mac |
+
 ## Not yet verified, do not treat as done
+
+- **Halo pairing has never been run between two real devices.** No real camera has read a halo from a real screen: exposure,
+  focus, moire, refresh-rate beating and the colour response of real sensors are untested, and the detector thresholds and the
+  camera's exposure bias (-1.5 EV) are first guesses. Time to scan is unmeasured.
+- The scan screen, the send screen and Screon Link's windows have only been compiled, not looked at or operated.
+- An RFB session through the helper tunnel has not been run end to end (each half is tested separately).
+- Photosensitivity safety of the halo has not been measured.
 
 - **No real mouse/keys have been sent to a real Mac from this machine** (it is a working machine). Every input check on a real device used the fake server. It is also **unknown** whether the Apple server understands `Meta_L` (0xFFE7) as the Command key (see `KeysymMapper.commandLeft`). The app sends exactly `Meta_L`, measured with the fake server. A trial with a person sitting next to it is needed.
 - **Two-finger scroll and pinch to zoom** on a real device: Device Hub does not turn mouse scroll or pinch into touch gestures, so there are only `TouchMapper` unit tests.
