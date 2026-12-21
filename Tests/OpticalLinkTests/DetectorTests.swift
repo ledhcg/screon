@@ -11,6 +11,7 @@ struct TestCamera {
     var rotation = 0.0
     /// Foreshortening along the vertical axis, as when the screen is tilted away. 1 is head-on.
     var squash = 1.0
+    var perspective = 0.0
     var centre: SIMD2<Double>?
     /// Lens blur, standard deviation in pixels.
     var blur = 0.9
@@ -25,7 +26,9 @@ struct TestCamera {
     func pose(point: SIMD2<Float>) -> SIMD2<Double> {
         let c = centre ?? SIMD2(Double(width) / 2, Double(height) / 2)
         let x = Double(point.x), y = Double(point.y) * squash
-        return SIMD2(c.x + scale * (x * cos(rotation) - y * sin(rotation)), c.y + scale * (x * sin(rotation) + y * cos(rotation)))
+        let projected = scale / (1 + perspective * Double(point.y))
+        return SIMD2(c.x + projected * (x * cos(rotation) - y * sin(rotation)),
+                     c.y + projected * (x * sin(rotation) + y * cos(rotation)))
     }
 
     func capture(_ sprites: [HaloSprite], random: inout TestRandom) -> [UInt8] {
@@ -88,7 +91,8 @@ func scan(
     var locked = false
     for frame in 0..<limit {
         let time = startAt + Double(frame) / fps
-        transmitter.levels(at: time, into: &levels)
+        // The original Halo display used six symbols per second.
+        transmitter.levels(at: orb ? time : time * 6 / HaloTimeline.symbolRate, into: &levels)
         sprites.withUnsafeMutableBufferPointer {
             if let sphere {
                 sphere.write(levels: levels, appearance: HaloAppearance(motionTime: time), transmitting: true, into: $0)
@@ -123,6 +127,17 @@ struct DetectorTests {
         let target = syntheticMessage(seed: UInt64(phase + 1))
         let result = scan(target, camera: camera, startAt: Double(phase) + 0.37, limit: 60, orb: true)
         #expect((result.message == target) == true, "phase \(phase), locked \(result.everLocked)")
+    }
+
+    @Test(arguments: [-0.05, 0.05])
+    func rectifiesTiltedOrb(perspective: Double) {
+        var camera = TestCamera()
+        camera.perspective = perspective
+        camera.squash = 0.87
+        camera.rotation = 0.61
+        camera.scale = 132
+        let result = scan(message, camera: camera, fps: 24, limit: 72, orb: true)
+        #expect(result.message == message)
     }
 
     @Test func readsAHaloHeadOn() {

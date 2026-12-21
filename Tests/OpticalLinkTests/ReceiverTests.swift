@@ -159,13 +159,15 @@ struct ReceiverTests {
     }
 
     @Test func timelineFadesThenHolds() {
-        let early = HaloTimeline.position(at: 0.01)
+        let early = HaloTimeline.position(at: 0.005)
         #expect(early.index == 0)
         #expect(early.mix < 0.1)
         let steady = HaloTimeline.position(at: 0.1)
         #expect(steady.index == 0)
         #expect(steady.mix == 1)
-        #expect(HaloTimeline.position(at: 1.0 / 6 + 0.001).index == 1)
+        #expect(HaloTimeline.symbolRate == 8)
+        #expect(HaloTimeline.position(at: 0.125).index == 1)
+        #expect(HaloTimeline.position(at: 0.999).index == 7)
         #expect(HaloTimeline.position(at: -5).index == 0)
     }
 }

@@ -3,8 +3,8 @@ import Foundation
 /// When symbols change. Both ends only need to agree on the rate loosely: the scanner decodes any camera frame that falls
 /// in the steady part of a symbol and discards the ones caught mid-fade.
 public enum HaloTimeline {
-    /// Symbols per second. Slow enough that a 30 fps camera sees each steady symbol at least three times.
-    public static let symbolRate = 6.0
+    /// Symbols per second. A 40% transition leaves 75 ms steady at 8 Hz.
+    public static let symbolRate = 8.0
     /// Share of each symbol spent cross-fading from the previous one.
     public static let fadeFraction = 0.4
 

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.0.0 (TestFlight build 7, Screon Link build 2) - 2026-12-22
+
+- Screon Orb now rotates its signal and registration points along with three particle layers.
+  It sends eight symbols per second. The scanner compensates for perspective, meters at the
+  reticle and suggests moving closer when the image stays too small.
+
 ## 1.0.0 (TestFlight build 6) - 2026-12-22
 
 - **Pair with a Mac by scanning an orb.** The new Mac helper, **Screon Link** (`Mac/`), shows a rotating cyan and gold particle globe; Screon

@@ -1,4 +1,6 @@
-# Screon Orb implementation plan
+# Screon Orb implementation plan (build 6)
+
+For current motion, timing and scan behavior see [Orb v2](orb-v2-plan.md).
 
 The Mac pairing window and device transfer screen share one renderer. Keep the existing
 60-byte message, six symbols per second, error correction, expiry and authentication.

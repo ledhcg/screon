@@ -235,6 +235,8 @@ public struct HaloScanner: Sendable {
     public struct Status: Sendable, Equatable {
         /// A valid frame was read from this image.
         public var locked = false
+        /// UI hint only. An unverified candidate never grants a lock.
+        public var moveCloser = false
         /// Where the halo was found, when one was read.
         public var pose: HaloPose?
         /// Independent frames collected, out of `needed`.
@@ -245,25 +247,52 @@ public struct HaloScanner: Sendable {
 
     private var detector = HaloDetector()
     private var receiver = HaloReceiver()
+    private var rectifier = OrbRectifier()
+    private var smallFrames = 0
     private var samples: [CellSample] = []
 
     public init() {}
 
     public mutating func reset() {
         receiver.reset()
+        rectifier.reset()
+        smallFrames = 0
     }
 
     public mutating func process(_ image: HaloImage) -> Status {
         var status = Status()
-        for pose in detector.poses(in: image) {
+        let poses = detector.poses(in: image)
+        var match: OrbRectifier.Match?
+        for pose in poses {
             detector.sample(image, pose: pose, into: &samples)
-            let event = receiver.ingest(samples)
-            if event == .unreadable { continue }
-            status.locked = true
-            status.pose = pose
-            if case .complete(let message) = event { status.message = message }
-            break
+            if let frame = HaloFrameDecoder.decode(samples) {
+                match = (pose, frame)
+                if frame.strength == .corrected { break }
+            }
         }
+        // A second reading of the same camera buffer cannot confirm a plain frame.
+        if match == nil {
+            match = rectifier.match(image, poses: poses)
+        }
+        if let match {
+            let event = receiver.ingest(decoded: match.frame)
+            if event != .unreadable {
+                status.locked = true
+                status.pose = match.pose
+            }
+            if case .complete(let message) = event { status.message = message }
+        }
+        // The narrowest projected axis determines how many pixels a cell spans.
+        // Wait for persistent low resolution and suppress the hint on progress.
+        let candidate = status.pose ?? poses.first
+        if status.locked {
+            smallFrames = 0
+        } else if let candidate, candidate.scale / candidate.anisotropy.squareRoot() < 85 {
+            smallFrames = min(16, smallFrames + 1)
+        } else {
+            smallFrames = max(0, smallFrames - 2)
+        }
+        status.moveCloser = smallFrames >= 10
         status.collected = receiver.collected
         return status
     }

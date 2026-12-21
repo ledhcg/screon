@@ -20,7 +20,8 @@ struct RendererScanTests {
 
     /// Renders `frames` images `1 / fps` apart and scans each. Returns the message read and how many images it took.
     private func scan(
-        _ message: PairingMessage, size: Int, fps: Double = 20, frames: Int = 60, appearance: HaloAppearance = HaloAppearance()
+        _ message: PairingMessage, size: Int, fps: Double = 20, frames: Int = 60,
+        freezeMotion: Bool = false, appearance: HaloAppearance = HaloAppearance()
     ) throws -> (message: PairingMessage?, used: Int, everLocked: Bool) {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let renderer = try HaloRenderer(device: device)
@@ -41,7 +42,7 @@ struct RendererScanTests {
         for frame in 0..<frames {
             let time = 0.41 + Double(frame) / fps
             var look = appearance
-            look.motionTime = time
+            look.motionTime = freezeMotion ? 0 : time
             let commands = try #require(renderer.draw(into: pass, size: CGSize(width: size, height: size), time: time, appearance: look))
             commands.commit()
             commands.waitUntilCompleted()
@@ -60,6 +61,11 @@ struct RendererScanTests {
         let result = try scan(message, size: 512)
         #expect(result.message == message)
         #expect(result.used <= 40, "took \(result.used) images at 20 fps")
+    }
+
+    @Test func readsWithMotionFrozen() throws {
+        let message = try message(7)
+        #expect(try scan(message, size: 512, freezeMotion: true).message == message)
     }
 
     @Test func readsASmallHalo() throws {

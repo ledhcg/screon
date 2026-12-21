@@ -30,6 +30,7 @@ struct ScanView: View {
 
     @State private var scanner = HaloCameraScanner()
     @State private var stage: Stage = .starting
+    @State private var moveCloser = false
     @State private var outcome: Outcome?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
@@ -44,7 +45,7 @@ struct ScanView: View {
             ZStack {
                 Color.black
                 if showsCamera {
-                    HaloCameraPreview(scanner: scanner)
+                    HaloCameraPreview(scanner: scanner, reticle: centre)
                         .accessibilityHidden(true)
                 }
                 // Everything but the reticle is dimmed, so the eye goes where the camera should.
@@ -135,7 +136,10 @@ struct ScanView: View {
     }
 
     private var title: String {
-        switch stage {
+        if moveCloser && showsCamera && stage != .connecting {
+            return String(localized: "Move closer and keep the orb in view")
+        }
+        return switch stage {
         case .starting: String(localized: "Starting the camera…")
         case .searching: String(localized: "Put the orb inside the circle")
         case .reading: String(localized: "Hold still…")
@@ -185,6 +189,7 @@ struct ScanView: View {
     }
 
     private func rescan() async {
+        moveCloser = false
         scanner.reset()
         stage = .searching
         await run()
@@ -202,6 +207,7 @@ struct ScanView: View {
         }
         if stage == .starting { stage = .searching }
         for await status in scanner.statuses {
+            moveCloser = status.moveCloser
             if let message = status.message {
                 await complete(with: message)
                 return

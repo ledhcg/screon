@@ -117,6 +117,7 @@
 "Paired with %@" = "Đã ghép đôi với %@";
 "Pairing didn't finish" = "Ghép đôi chưa hoàn tất";
 "Passwords leave this device only if you turn this on, and only over the encrypted connection to the device that scans the orb. They are stored in its Keychain." = "Mật khẩu chỉ rời thiết bị này khi bạn bật mục này, và chỉ đi qua kết nối đã mã hoá tới thiết bị quét quả cầu. Chúng được lưu trong Keychain của thiết bị đó.";
+"Move closer and keep the orb in view" = "Đưa máy lại gần và giữ trọn quả cầu trong khung hình";
 "Put the orb inside the circle" = "Đưa quả cầu vào trong vòng tròn";
 "Reading the orb." = "Đang đọc quả cầu.";
 "Scan Again" = "Quét lại";

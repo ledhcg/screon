@@ -25,10 +25,10 @@ Geometry, in units of the halo radius: four data bands at 0.50, 0.63, 0.76 and 0
 three warm anchors at radius 1.02, at 0°, 120° and 205°. Each cell is a swarm of 22 particles. Nothing marks the cells; the scanner
 averages each cell's area.
 
-The [orb](screon-orb.md) extends to radius 1.08, so the three registration clusters
-sit inside the visible shell. Its 15,700 decorative points rotate as a rigid body.
+The [orb](orb-v2-plan.md) extends to radius 1.08, so the three registration clusters
+sit inside the visible shell. Its 15,700 decorative points rotate in three layers.
 A feathered projection mask limits their contribution to sample windows and protects
-registration clusters. The 4,928 carrier particles stay in projection space. Legacy
+registration clusters. The 4,928 carrier particles rotate in projection space with the mask and anchors. Legacy
 Halo images use the same cell and anchor positions, with different artwork and colours.
 
 Every cell pair carries two bits at once:
@@ -47,7 +47,7 @@ The 28 bytes are XORed with a fixed pseudo-random mask before drawing, so no pay
 one frame survives 7 wrong bytes, or 14 bytes the scanner already distrusts. Without colour the luminance layer still reads,
 vouched for only by the CRC-10; the receiver then waits to see the same frame twice.
 
-Frames change six times a second with a cross-fade. The 60-byte message is cut into five 12-byte blocks, and each frame carries
+Frames change eight times a second (six in build 6) with a cross-fade. The 60-byte message is cut into five 12-byte blocks, and each frame carries
 the XOR of a subset of them chosen by its seed (31 seeds, one per non-empty subset; the first five are the plain blocks). Any five
 frames with independent subsets rebuild the message, so a scanner can start anywhere and lose frames.
 
@@ -60,7 +60,8 @@ that halo moves. `fingerprint` names the showing device's identity key; `commitm
 
 **Scanning.** Registration clusters are more saturated than the champagne highlights. The detector finds compact warm blobs, tries every way of naming
 three of them as the anchors, keeps the least distorted affine poses, samples the 224 cells under each, and lets the
-error-correcting code decide. Camera input is treated as hostile: fixed sizes, no allocation driven by content, a frame that
+error-correcting code decide. If no affine pose decodes, a bounded projective search
+selects a candidate by optical contrast. Only one candidate per image reaches the receiver. Camera input is treated as hostile: fixed sizes, no allocation driven by content, a frame that
 contradicts earlier ones resets the receiver.
 
 ## The handshake (`PairingKit`)

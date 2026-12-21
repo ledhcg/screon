@@ -18,6 +18,7 @@ public struct CellSample: Sendable, Equatable {
 /// parity as an error at an unknown place.
 enum HaloFrameDecoder {
     enum Strength: Sendable { case corrected, plain }
+    typealias Decoded = (seed: UInt8, block: [UInt8], strength: Strength)
 
     /// Below this relative brightness difference a luminance bit is not trusted. A steady symbol shows about 0.48.
     static let luminanceFloor: Float = 0.12
@@ -28,7 +29,7 @@ enum HaloFrameDecoder {
     /// Two cells that together are darker than this carry no signal.
     static let signalFloor: Float = 0.004
 
-    static func decode(_ samples: [CellSample]) -> (seed: UInt8, block: [UInt8], strength: Strength)? {
+    static func decode(_ samples: [CellSample]) -> Decoded? {
         guard samples.count == HaloLayout.cellCount else { return nil }
         var word = [UInt8](repeating: 0, count: HaloFrame.codewordLength)
         var weakest = [Float](repeating: .infinity, count: HaloFrame.codewordLength)
@@ -120,6 +121,11 @@ public struct HaloReceiver: Sendable {
     public mutating func ingest(_ samples: [CellSample]) -> Event {
         if let finished { return .complete(finished) }
         guard let frame = HaloFrameDecoder.decode(samples) else { return .unreadable }
+        return ingest(decoded: frame)
+    }
+
+    mutating func ingest(decoded frame: HaloFrameDecoder.Decoded) -> Event {
+        if let finished { return .complete(finished) }
         if frame.strength == .plain {
             guard let previous = unconfirmed, previous.seed == frame.seed, previous.block == frame.block else {
                 unconfirmed = (frame.seed, frame.block)

@@ -34,6 +34,32 @@ struct SphereTests {
         }
     }
 
+    @Test func carrierAndPilotCentroidsFollowTheSameRegistration() {
+        let a = render(time: 0)
+        let b = render(time: 6)
+        let pilot = 15_700 + HaloLayout.cellCount * HaloLayout.particlesPerCell
+        for range in [15_700..<(15_700 + HaloLayout.particlesPerCell), pilot..<(pilot + 14)] {
+            let start = a[range].reduce(SIMD2<Float>.zero) { $0 + $1.position } / Float(range.count)
+            let end = b[range].reduce(SIMD2<Float>.zero) { $0 + $1.position } / Float(range.count)
+            #expect(abs(end.x + start.y) < 0.00001)
+            #expect(abs(end.y - start.x) < 0.00001)
+        }
+        let moved = render(time: 0.5)
+        #expect(zip(a.dropFirst(15_700), moved.dropFirst(15_700)).allSatisfy { $0.position != $1.position })
+    }
+
+    @Test func layersHaveDistinctAngularVelocities() {
+        let start = render(time: 0)
+        let half = render(time: 12)
+        // The shell completes one turn while registration makes half a turn.
+        let delta = start[1].position + half[1].position
+        #expect((delta * delta).sum() < 0.000001)
+        for i in [8_012, 10_050] {
+            let delta = start[i].position + half[i].position
+            #expect((delta * delta).sum() > 0.000001)
+        }
+    }
+
     @Test func symbolClockDoesNotMoveTheSphere() {
         let a = render(time: 0, symbol: 0.45)
         let b = render(time: 0, symbol: 1.45)

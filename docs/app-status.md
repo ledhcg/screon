@@ -270,18 +270,20 @@ Verified on this Mac, with no camera and no second device:
 | The detector reads a drawn halo at any rotation, small, large, tilted, noisy, washed out, next to warm lights | `DetectorTests` (software camera) |
 | The orb closes its loop, stays centred, separates motion from the symbol clock and disables the signal at completion | `SphereTests` |
 | The scanner reads the orb at twelve motion phases, including smaller, rotated and tilted views with noise | `DetectorTests.readsOrbAtDifferentPhases` (software camera) |
-| Metal output at 280, 512 and 1100 px decodes, including while engaged. Completed frames do not lock | `RendererScanTests` (6 tests passed on iOS Simulator) |
+| Metal output at 280, 512 and 1100 px decodes, including while engaged and with motion frozen. Completed frames do not lock | `RendererScanTests` (7 tests passed on iOS Simulator) |
 | All three handshakes, wrong secret, tampering, replay, fuzzing | `PairingKitTests` (74 tests) |
 | Pairing, resume, relay and limits over 127.0.0.1 and real Bonjour | `LinkKitTests` (45 tests) |
 | Transfer codec bounds and merge | `ConnectionTransferTests` |
 | The iOS app builds for the simulator; Screon Link builds, starts in its sandbox, creates its identity and listens | `xcodebuild`, launch on this Mac |
 
+See [Orb v2 results](orb-v2-plan.md) for synthetic scan latency and distance limits.
+
 ## Not yet verified, do not treat as done
 
-- Orb frame rate, real-camera scan latency and the fully distributed orientation experiment remain unverified. See [the plan](screon-orb.md).
+- Orb frame rate, real-camera scan latency and the fully distributed orientation experiment remain unverified. See [the v2 plan](orb-v2-plan.md).
 - **Halo pairing has never been run between two real devices.** No real camera has read a halo from a real screen: exposure,
   focus, moire, refresh-rate beating and the colour response of real sensors are untested, and the detector thresholds and the
-  camera's exposure bias (-1.5 EV) are first guesses. Time to scan is unmeasured.
+  camera's starting bias (-1.5 EV, adaptive where supported) require calibration. Physical scan time is unmeasured.
 - The scan screen, the send screen and Screon Link's windows have only been compiled, not looked at or operated.
 - An RFB session through the helper tunnel has not been run end to end (each half is tested separately).
 - Photosensitivity safety of the halo has not been measured.
@@ -374,3 +376,10 @@ keyboard), a floating or split iPad keyboard, tap-then-drag at the real 0.3 s wi
 because XCUITest is slower than a finger), the compact layout in Slide Over, and a real Mac.
 The UI tests pin `RFB_TOUCH_MODE=direct` and `RFB_TOOLBAR_COLLAPSED=0` because the iPhone defaults changed, and read the mock server's
 address from `TEST_RUNNER_RFB_TEST_HOST` (default `127.0.0.1`) so they also run on a device.
+
+
+### Orb v2 beta distribution (2026-12-22)
+
+iOS 1.0.0 (7) uploaded successfully and appeared as Processing in TestFlight.
+Screon Link 1.0.0 (2) was archived, installed in /Applications and launched.
+See [Orb v2 verification and distribution](orb-v2-plan.md).

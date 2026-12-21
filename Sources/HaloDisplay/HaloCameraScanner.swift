@@ -29,6 +29,8 @@ public final class HaloCameraScanner: NSObject, AVCaptureVideoDataOutputSampleBu
         var scanner = HaloScanner()
         var configured = false
         var finished = false
+        var focus = CGPoint(x: 0.5, y: 0.5)
+        var missed = 0
     }
 
     public override init() {
@@ -64,6 +66,7 @@ public final class HaloCameraScanner: NSObject, AVCaptureVideoDataOutputSampleBu
         state.withLock {
             $0.scanner.reset()
             $0.finished = false
+            $0.missed = 0
         }
     }
 
@@ -75,7 +78,9 @@ public final class HaloCameraScanner: NSObject, AVCaptureVideoDataOutputSampleBu
                 let input = try? AVCaptureDeviceInput(device: camera)
             else { return false }
             session.beginConfiguration()
-            session.sessionPreset = .hd1280x720
+            if session.canSetSessionPreset(.hd1280x720) {
+                session.sessionPreset = .hd1280x720
+            }
             guard session.canAddInput(input) else {
                 session.commitConfiguration()
                 return false
@@ -91,26 +96,70 @@ public final class HaloCameraScanner: NSObject, AVCaptureVideoDataOutputSampleBu
             }
             session.addOutput(output)
             session.commitConfiguration()
-            Self.tune(camera)
+            Self.tune(camera, point: state.withLock { $0.focus })
             state.withLock { $0.configured = true }
         }
         if !session.isRunning { session.startRunning() }
         return true
     }
 
+    fileprivate func meter(at point: CGPoint) {
+        guard (0...1).contains(point.x), (0...1).contains(point.y) else { return }
+        queue.async {
+            let changed = self.state.withLock { state in
+                guard state.focus != point else { return false }
+                state.focus = point
+                return state.configured
+            }
+            if changed, let camera = (self.session.inputs.first as? AVCaptureDeviceInput)?.device {
+                Self.tune(camera, point: point)
+            }
+        }
+    }
+
     /// A halo is bright dots on a dark screen. Left alone, auto-exposure brightens the dark and blows the dots out to white,
     /// which erases their colour. Bias the exposure down and keep focusing continuously at close range.
-    private static func tune(_ camera: AVCaptureDevice) {
+    private static func tune(_ camera: AVCaptureDevice, point: CGPoint) {
         guard (try? camera.lockForConfiguration()) != nil else { return }
         defer { camera.unlockForConfiguration() }
-        if camera.isFocusModeSupported(.continuousAutoFocus) { camera.focusMode = .continuousAutoFocus }
+        if camera.isFocusModeSupported(.continuousAutoFocus) {
+            if camera.isFocusPointOfInterestSupported { camera.focusPointOfInterest = point }
+            camera.focusMode = .continuousAutoFocus
+        }
         #if os(iOS)
         if camera.isAutoFocusRangeRestrictionSupported { camera.autoFocusRangeRestriction = .near }
-        if camera.isExposureModeSupported(.continuousAutoExposure) { camera.exposureMode = .continuousAutoExposure }
+        guard camera.isExposureModeSupported(.continuousAutoExposure) else { return }
+        if camera.isExposurePointOfInterestSupported { camera.exposurePointOfInterest = point }
+        camera.exposureMode = .continuousAutoExposure
         let bias = max(camera.minExposureTargetBias, min(camera.maxExposureTargetBias, -1.5))
         camera.setExposureTargetBias(bias, completionHandler: nil)
         #endif
     }
+
+    #if os(iOS)
+    /// After a run of misses, sample only the central region on a sparse grid.
+    /// Use a wide dead band to avoid chasing the 8 Hz payload transitions.
+    private func adaptExposure(_ image: HaloImage) {
+        guard let camera = (session.inputs.first as? AVCaptureDeviceInput)?.device,
+              camera.exposureMode == .continuousAutoExposure, !camera.isAdjustingExposure else { return }
+        var clipped = 0, lit = 0
+        for y in stride(from: image.height / 4, to: image.height * 3 / 4, by: max(1, image.height / 128)) {
+            for x in stride(from: image.width / 4, to: image.width * 3 / 4, by: max(1, image.width / 128)) {
+                let i = y * image.bytesPerRow + x * 4
+                let peak = max(image.pixels[i], image.pixels[i + 1], image.pixels[i + 2])
+                if peak >= 248 { clipped += 1 }
+                if peak > 100 { lit += 1 }
+            }
+        }
+        let delta: Float = clipped > 80 ? -0.25 : (lit < 25 ? 0.25 : 0)
+        let target = min(-0.5, max(-2, camera.exposureTargetBias + delta))
+        guard delta != 0, target != camera.exposureTargetBias,
+              target >= camera.minExposureTargetBias, target <= camera.maxExposureTargetBias,
+              (try? camera.lockForConfiguration()) != nil else { return }
+        defer { camera.unlockForConfiguration() }
+        camera.setExposureTargetBias(target, completionHandler: nil)
+    }
+    #endif
 
     public func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
@@ -135,6 +184,13 @@ public final class HaloCameraScanner: NSObject, AVCaptureVideoDataOutputSampleBu
             return status
         }
         guard let status else { return }
+        #if os(iOS)
+        let adjust = state.withLock { state in
+            state.missed = status.locked ? 0 : (state.missed + 1) % 18
+            return !state.finished && !status.locked && state.missed == 0
+        }
+        if adjust { adaptExposure(image) }
+        #endif
         continuation.yield(status)
         if status.message != nil { session.stopRunning() }
     }
@@ -146,22 +202,36 @@ import UIKit
 
 /// Live camera picture for the scanning screen.
 public struct HaloCameraPreview: UIViewRepresentable {
-    private let session: AVCaptureSession
+    private let scanner: HaloCameraScanner
+    private let reticle: CGPoint?
 
-    public init(scanner: HaloCameraScanner) {
-        session = scanner.session
+    public init(scanner: HaloCameraScanner, reticle: CGPoint? = nil) {
+        self.scanner = scanner
+        self.reticle = reticle
     }
 
     public func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
-        view.previewLayer.session = session
+        view.previewLayer.session = scanner.session
         view.previewLayer.videoGravity = .resizeAspectFill
         return view
     }
 
-    public func updateUIView(_ view: PreviewView, context: Context) {}
+    public func updateUIView(_ view: PreviewView, context: Context) {
+        view.scanner = scanner
+        view.reticle = reticle
+        view.setNeedsLayout()
+    }
 
     public final class PreviewView: UIView {
+        fileprivate weak var scanner: HaloCameraScanner?
+        fileprivate var reticle: CGPoint?
+        public override func layoutSubviews() {
+            super.layoutSubviews()
+            guard !bounds.isEmpty, let reticle, previewLayer.connection != nil else { return }
+            scanner?.meter(at: previewLayer.captureDevicePointConverted(fromLayerPoint: reticle))
+        }
+
         override public class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
         var previewLayer: AVCaptureVideoPreviewLayer {
             // The layer class is fixed above, so this cast cannot fail.

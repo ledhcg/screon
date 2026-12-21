@@ -1,14 +1,18 @@
 import Foundation
 
-/// The orb rotates in object space. The optical code stays in projection space,
+/// The orb rotates in object space. The optical code and mask rotate together in projection space,
 /// so a receiver never needs to know the animation time or track a moving bit.
 public struct SphereParticleField: Sendable {
     public static let radius: Float = 1.08
-    public static let period = 12.0
+    /// Shell, interior, ridges, registration and local motion all close together.
+    public static let period = 120.0
+    private static let shellCount = 8_000
+    private static let bodyCount = 10_000
+    private static let pilotCount = 14
     private static let cyan = SIMD3<Float>(0.15, 0.88, 1)
     private static let gold = SIMD3<Float>(1, 0.84, 0.64)
     private static let ice = SIMD3<Float>(0.66, 0.91, 1)
-    private static let support = 22
+    private static let support = HaloLayout.particlesPerCell
 
     private struct Point: Sendable {
         var location: SIMD3<Float>
@@ -29,9 +33,9 @@ public struct SphereParticleField: Sendable {
         var cloud = [Point]()
         cloud.reserveCapacity(15_700)
         let goldenAngle = Float.pi * (3 - sqrtf(5))
-        for i in 0..<10_000 {
-            let shell = i < 8_000
-            let y = 1 - 2 * (Float(shell ? i : i - 8_000) + unit()) / (shell ? 8_000 : 2_000)
+        for i in 0..<Self.bodyCount {
+            let shell = i < Self.shellCount
+            let y = 1 - 2 * (Float(shell ? i : i - Self.shellCount) + unit()) / (shell ? 8_000 : 2_000)
             let r = sqrtf(max(0, 1 - y * y))
             let angle = Float(i) * goldenAngle + jitter() * 0.065
             let radius = shell ? 1 - 0.08 * unit() * unit() : 0.92 * cbrtf(unit())
@@ -66,21 +70,20 @@ public struct SphereParticleField: Sendable {
         // A sparse floor keeps even a dark patch readable. Symmetric samples keep
         // the energy centroid aligned with the receiver's sampling window.
         var floorPoints = [SIMD2<Float>]()
-        for cell in HaloLayout.cells {
-            let centre = SIMD2<Float>(HaloLayout.point(radius: cell.radius, angle: cell.angle))
+        for _ in HaloLayout.cells {
             for _ in 0..<(Self.support / 2) {
                 let offset = SIMD2(jitter(), jitter()) * 0.047
-                floorPoints.append(centre + offset)
-                floorPoints.append(centre - offset)
+                floorPoints.append(offset)
+                floorPoints.append(-offset)
             }
         }
         carriers = floorPoints
         var clusters = [SIMD2<Float>]()
-        for anchor in HaloLayout.anchorPoints {
-            for _ in 0..<7 {
+        for _ in HaloLayout.anchorPoints {
+            for _ in 0..<(Self.pilotCount / 2) {
                 let offset = SIMD2(jitter(), jitter()) * 0.039
-                clusters.append(SIMD2<Float>(anchor) + offset)
-                clusters.append(SIMD2<Float>(anchor) - offset)
+                clusters.append(offset)
+                clusters.append(-offset)
             }
         }
         pilots = clusters
@@ -116,44 +119,72 @@ public struct SphereParticleField: Sendable {
         return map
     }()
 
+    private static let centres = HaloLayout.cells.map {
+        SIMD2<Float>(HaloLayout.point(radius: $0.radius, angle: $0.angle))
+    } + HaloLayout.anchorPoints.map { SIMD2<Float>($0) }
+
+    private struct Rotation {
+        let c, s: Float
+        init(_ angle: Float) { c = cosf(angle); s = sinf(angle) }
+        func apply(_ p: SIMD2<Float>) -> SIMD2<Float> {
+            SIMD2(c * p.x - s * p.y, s * p.x + c * p.y)
+        }
+    }
+
     public func write(levels: HaloLevels, appearance: HaloAppearance, transmitting: Bool,
                       into buffer: UnsafeMutableBufferPointer<HaloSprite>) {
         precondition(buffer.count >= spriteCount)
         let active = transmitting && appearance.completion == 0
         let time = appearance.motionTime.isFinite ? appearance.motionTime : 0
-        let spin = Float(time.truncatingRemainder(dividingBy: Self.period) / Self.period) * 2 * .pi
-        let c = cosf(spin), s = sinf(spin)
+        let phase = Float(time.truncatingRemainder(dividingBy: Self.period) / Self.period) * 2 * .pi
+        let shell = Rotation(10 * phase), volume = Rotation(8 * phase), ridge = Rotation(11 * phase)
+        let registration = Rotation(5 * phase)
         let tilt = Float.pi / 12, roll = -Float.pi / 10
         let ct = cosf(tilt), st = sinf(tilt), cr = cosf(roll), sr = sinf(roll)
         let mask = Self.mask
         for (i, point) in points.enumerated() {
             let v = point.location
-            let x = c * v.x + s * v.z, z = c * v.z - s * v.x
+            let spin = i < Self.shellCount ? shell : (i < Self.bodyCount ? volume : ridge)
+            let x = spin.c * v.x + spin.s * v.z, z = spin.c * v.z - spin.s * v.x
             let y = ct * v.y - st * z, depth = ct * z + st * v.y
             let pos = SIMD2(cr * x - sr * y, sr * x + cr * y) * Self.radius
             let rim = 1 - abs(depth)
             let light = 0.08 + 1.02 * max(0, depth) + 1.55 * rim * rim * rim
-            let open = active ? mask[Int(256 + pos.y * 224) * 512 + Int(256 + pos.x * 224)] : 1
+            // Interpolate before rotating the projection to avoid shimmer at mask edges.
+            var open: Float = 1
+            if active {
+                let uv = pos * 224 + SIMD2<Float>(repeating: 256)
+                let u = Int(uv.x), v = Int(uv.y) // radius 1.08 keeps both in 14...498
+                let j = v * 512 + u
+                let fx = uv.x - Float(u), fy = uv.y - Float(v)
+                let top = mask[j] + fx * (mask[j+1] - mask[j])
+                let bottom = mask[j+512] + fx * (mask[j+513] - mask[j+512])
+                open = top + fy * (bottom - top)
+            }
             var alpha = point.light * light * open
             if point.color == Self.gold {
                 alpha *= 1 + 0.24 * appearance.tighten
                 if active { alpha = min(1.4, alpha) }
             }
-            buffer[i] = HaloSprite(position: pos, radius: point.size * (0.88 + 0.25 * depth),
+            buffer[i] = HaloSprite(position: registration.apply(pos), radius: point.size * (0.88 + 0.25 * depth),
                                    alpha: alpha, color: point.color)
         }
-        for (i, pos) in carriers.enumerated() {
-            let cell = i / Self.support
-            let level = levels.luminance[cell]
-            // Use cool white for the second chroma level. Keep it below
-            // the detector's warm threshold even where several motes overlap.
-            let color = Self.cyan + (SIMD3<Float>(1, 0.88, 0.89) - Self.cyan) * levels.hue[cell]
-            buffer[points.count + i] = HaloSprite(position: pos, radius: 0.0048,
-                alpha: active ? 0.19 * level : 0, color: color)
-        }
-        for (i, pos) in pilots.enumerated() {
-            buffer[points.count + carriers.count + i] = HaloSprite(position: pos, radius: 0.008,
-                alpha: active ? 0.72 : 0, color: SIMD3(1, 0.80, 0.32))
+        // One rotation per cluster. Opposite offsets preserve its energy centroid.
+        for (index, centre) in Self.centres.enumerated() {
+            let pilot = index >= HaloLayout.cellCount
+            let count = pilot ? Self.pilotCount : Self.support
+            let start = pilot ? (index - HaloLayout.cellCount) * count : index * count
+            let base = points.count + (pilot ? carriers.count : 0) + start
+            let local = Rotation(20 * phase + Float(index) * 2.4)
+            let alpha = pilot ? 0.91 : 0.19 * 2.15 * levels.luminance[index]
+            let color = pilot ? SIMD3<Float>(1, 0.80, 0.21)
+                : Self.cyan + (SIMD3<Float>(1, 0.88, 0.89) - Self.cyan) * levels.hue[index]
+            for j in 0..<count {
+                let offset = pilot ? pilots[start + j] : carriers[start + j]
+                let position = registration.apply(centre + local.apply(offset))
+                buffer[base + j] = HaloSprite(position: position, radius: pilot ? 0.009 : 0.0048,
+                                             alpha: active ? alpha : 0, color: color)
+            }
         }
     }
 }
