@@ -11,7 +11,7 @@ struct ScreonHelperApp: App {
             MenuView(model: model)
         } label: {
             Image(systemName: model.menuBarSymbol)
-                .accessibilityLabel(Text("Screon Helper"))
+                .accessibilityLabel(Text("Screon"))
         }
         .menuBarExtraStyle(.window)
     }
@@ -39,12 +39,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             exit(0)
         }
         DistributedNotificationCenter.default().addObserver(forName: Self.showNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { HelperModel.shared.showOnboarding() }
+            MainActor.assumeIsolated { HelperModel.shared.showMain() }
         }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { await HelperModel.shared.launch() }
+    }
+
+    /// Opening the app again from Finder, Spotlight or the Dock shows its window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { HelperModel.shared.showMain() }
+        return true
     }
 
     /// Quitting stops the service first, which puts every window the stage moved or resized back.

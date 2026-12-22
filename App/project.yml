@@ -50,8 +50,6 @@ targets:
       - package: Screon
         product: LinkTransport
       - package: Screon
-        product: VisualCode
-      - package: Screon
         product: WindowKit
     info:
       path: ScreonApp/Info.plist

@@ -31,7 +31,7 @@ clipboard contents travel directly between your device and that computer and are
 RFB does not encrypt the screen, keystrokes or clipboard. Use Screon on a network you trust, or over a VPN or SSH
 tunnel.
 
-With the optional Mac helper, Screon Link, a paired Mac is reached through an encrypted connection between your device
+With the optional Mac app, Screon for Mac, a paired Mac is reached through an encrypted connection between your device
 and that Mac. Sending saved computers to another of your devices also goes directly between the two devices, encrypted;
 passwords are included only if you choose so.
 

@@ -286,7 +286,6 @@ See [Orb v2 results](orb-v2-plan.md) for synthetic scan latency and distance lim
 - **Halo pairing has never been run between two real devices.** No real camera has read a halo from a real screen: exposure,
   focus, moire, refresh-rate beating and the colour response of real sensors are untested, and the detector thresholds and the
   camera's starting bias (-1.5 EV, adaptive where supported) require calibration. Physical scan time is unmeasured.
-- The scan screen, the send screen and Screon Link's windows have only been compiled, not looked at or operated.
 - An RFB session through the helper tunnel has not been run end to end (each half is tested separately).
 - Photosensitivity safety of the halo has not been measured.
 
@@ -583,3 +582,19 @@ The iOS app and the Helper build.
 
 Not verified: a real camera pointed at a real screen (moiré, auto exposure, brightness, hand shake), the animation's CPU use on the Mac,
 the rotation of the code every 60 seconds with a real iPad mid-scan, and the camera reader's CPU use and heat on an iPad.
+
+## Screon for Mac 0.4.0 and the merged app (2026-12-22)
+
+| Verified | Evidence |
+|---|---|
+| An orb outside, across the edge of, or too large or too small for the circle is not read; the same picture reads without a circle | `AimTests` |
+| The success animation shows the same whatever the data was, and ends in a ring with an upright check mark | `SphereTests`; rendered frames looked at |
+| Orb pairing end to end against the real Mac app: orb read from screenshots of its window, pairing over the network, success animation | throwaway client on the same Mac, 6 screenshots to read |
+| App Mode pairing through an orb: invitation received over the tunnel, QUIC/TCP link paired, one entry in Devices | the same client; approval automatic (`SCREON_HELPER_AUTO_APPROVE`, debug only) |
+| Overview, Devices, Permissions, Settings and the menu bar panel, English and Vietnamese, light appearance | looked at in a Release build |
+| Idle cost: 0.11 s CPU per 60 s, 48 MB footprint (0.3.0 helper 0.70 s and 63 MB; Screon Link 0.01 s and 39 MB) | `ps`, `footprint`, one Mac, once |
+| Touch and typing after merging beta | `run_input_test.sh` on an iPhone simulator: all match |
+
+Not yet verified: scanning with a real camera and the circle's mapping to the picture on a device; both screens side by side; the approval
+window with Touch ID in the merged app; App Mode sessions and Screen Sharing sessions through the merged app; updating over an installed
+0.3.x; dark appearance of the Mac window; iPad layouts; the other UI tests after the merge.

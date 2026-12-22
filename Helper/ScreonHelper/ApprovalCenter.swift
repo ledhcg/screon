@@ -100,7 +100,7 @@ final class ApprovalCenter {
         let model = ApprovalViewModel(request: request, deadline: Date().addingTimeInterval(Self.timeout))
         let hosting = NSHostingController(rootView: ApprovalView(model: model))
         let panel = NSPanel(contentViewController: hosting)
-        panel.title = String(localized: "Screon Helper")
+        panel.title = String(localized: "Screon")
         panel.styleMask = [.titled]
         panel.level = .floating
         panel.isReleasedWhenClosed = false
@@ -163,10 +163,10 @@ struct ApprovalView: View {
                     .font(.system(size: 44, weight: .semibold, design: .monospaced))
                     .textSelection(.disabled)
                     .accessibilityLabel(Text(code.map(String.init).joined(separator: " ")))
-                Text("Do these digits match the iPad?")
+                Text("Do these digits match the device?")
                     .font(.headline)
             }
-            Text("Approving lets this iPad see and control windows on this Mac. You will be asked to confirm with Touch ID or your password.")
+            Text("Approving lets this device see and control windows on this Mac. You will be asked to confirm with Touch ID or your password.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

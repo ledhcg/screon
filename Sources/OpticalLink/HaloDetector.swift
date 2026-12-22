@@ -20,6 +20,57 @@ public struct HaloImage {
         self.bytesPerRow = bytesPerRow
         self.pixels = pixels
     }
+
+    /// The square of half-side `reach` around `centre`, clipped to the image, sharing this image's memory. Nil when nothing usable is left.
+    func cropped(around centre: SIMD2<Double>, reach: Double) -> (image: HaloImage, origin: SIMD2<Double>)? {
+        guard centre.x.isFinite, centre.y.isFinite, reach.isFinite, reach > 0, reach <= Double(Self.maxDimension) else { return nil }
+        func range(_ middle: Double, _ limit: Int) -> Range<Int>? {
+            let low = max(0, middle - reach), high = min(Double(limit), middle + reach)
+            guard high - low >= 16 else { return nil }
+            return Int(low)..<Int(high)
+        }
+        guard let columns = range(centre.x, width), let rows = range(centre.y, height) else { return nil }
+        let start = rows.lowerBound * bytesPerRow + columns.lowerBound * 4
+        let length = (rows.count - 1) * bytesPerRow + columns.count * 4
+        guard start + length <= pixels.count,
+              let image = HaloImage(width: columns.count, height: rows.count, bytesPerRow: bytesPerRow,
+                                    pixels: UnsafeRawBufferPointer(rebasing: pixels[start..<(start + length)]))
+        else { return nil }
+        return (image, SIMD2(Double(columns.lowerBound), Double(rows.lowerBound)))
+    }
+}
+
+/// The circle the user is asked to put the orb in, in image pixels. Only an orb inside it is read: a code elsewhere in the picture
+/// (another screen, a phone being raised) must not pair just because the camera happens to see it.
+public struct HaloAim: Sendable, Equatable {
+    public enum Placement: Sendable, Equatable { case inside, offCentre, tooFar, tooClose }
+
+    public let centre: SIMD2<Double>
+    public let radius: Double
+
+    public init(centre: SIMD2<Double>, radius: Double) {
+        self.centre = centre
+        self.radius = radius
+    }
+
+    /// How far past the circle the orb may reach. It takes a steady aim to start and a little less to keep going, so a trembling hand
+    /// does not flip between reading and not reading.
+    static let slack = 1.06, heldSlack = 1.16
+    /// An orb smaller than this share of the circle is still too far away to count as "in" it.
+    static let smallest = 0.45
+    /// How much around the circle is looked at, in radii: enough to notice an orb just outside and say which way to move.
+    static let reach = 1.5
+
+    /// `held`: an orb is already being read.
+    public func placement(of pose: HaloPose, held: Bool = false) -> Placement {
+        let limit = radius * (held ? Self.heldSlack : Self.slack)
+        // A tilted orb is an ellipse; its long axis is what has to fit.
+        let extent = Double(SphereParticleField.radius) * pose.scale * pose.anisotropy.squareRoot()
+        guard extent <= limit else { return .tooClose }
+        let away = pose.centre - centre
+        guard (away * away).sum().squareRoot() + extent <= limit else { return .offCentre }
+        return extent < radius * Self.smallest ? .tooFar : .inside
+    }
 }
 
 /// Where a halo sits in an image: `image = (a*x + b*y + tx, c*x + d*y + ty)` for a point (x, y) in halo units.
@@ -33,6 +84,11 @@ public struct HaloPose: Sendable, Equatable {
     /// Ratio of the longest to the shortest stretch: 1 head-on, larger when tilted or when the anchors were matched wrongly.
     public let anisotropy: Double
     public var centre: SIMD2<Double> { SIMD2(tx, ty) }
+
+    /// The same view in an image whose origin lies at `-offset`.
+    func moved(by offset: SIMD2<Double>) -> HaloPose {
+        HaloPose(a: a, b: b, c: c, d: d, tx: tx + offset.x, ty: ty + offset.y, anisotropy: anisotropy)
+    }
 
     @inline(__always)
     func map(_ point: SIMD2<Double>) -> SIMD2<Double> {
@@ -237,6 +293,8 @@ public struct HaloScanner: Sendable {
         public var locked = false
         /// UI hint only. An unverified candidate never grants a lock.
         public var moveCloser = false
+        /// A real orb was seen, but not inside the aiming circle: what is wrong with where it is. Nothing was read from it.
+        public var misplaced: HaloAim.Placement?
         /// Where the halo was found, when one was read.
         public var pose: HaloPose?
         /// Independent frames collected, out of `needed`.
@@ -249,6 +307,10 @@ public struct HaloScanner: Sendable {
     private var receiver = HaloReceiver()
     private var rectifier = OrbRectifier()
     private var smallFrames = 0
+    /// Images since the last one that was read, while frames are being collected.
+    private var idleFrames = 0
+    /// Give up on a half-read message after this many images without reading (about 1.5 s): the user has moved on.
+    static let patience = 45
     private var samples: [CellSample] = []
 
     public init() {}
@@ -257,9 +319,31 @@ public struct HaloScanner: Sendable {
         receiver.reset()
         rectifier.reset()
         smallFrames = 0
+        idleFrames = 0
     }
 
-    public mutating func process(_ image: HaloImage) -> Status {
+    /// Reads one image. With an `aim`, only an orb inside that circle counts.
+    public mutating func process(_ image: HaloImage, aim: HaloAim? = nil) -> Status {
+        guard let aim else { return scan(image, aim: nil, origin: .zero) }
+        // Looking only around the circle also keeps lamps and other screens in the picture from competing with the orb's anchors.
+        guard let view = image.cropped(around: aim.centre, reach: aim.radius * HaloAim.reach) else {
+            var status = Status()
+            forgetIfAbandoned(locked: false)
+            status.collected = receiver.collected
+            return status
+        }
+        return scan(view.image, aim: aim, origin: view.origin)
+    }
+
+    private mutating func forgetIfAbandoned(locked: Bool) {
+        idleFrames = locked || receiver.collected == 0 ? 0 : idleFrames + 1
+        if idleFrames >= Self.patience {
+            receiver.reset()
+            idleFrames = 0
+        }
+    }
+
+    private mutating func scan(_ image: HaloImage, aim: HaloAim?, origin: SIMD2<Double>) -> Status {
         var status = Status()
         let poses = detector.poses(in: image)
         var match: OrbRectifier.Match?
@@ -274,11 +358,19 @@ public struct HaloScanner: Sendable {
         if match == nil {
             match = rectifier.match(image, poses: poses)
         }
+        if let aim, let found = match {
+            let placement = aim.placement(of: found.pose.moved(by: origin), held: receiver.collected > 0)
+            if placement != .inside {
+                // Seen but not aimed at: say so and take nothing from it.
+                status.misplaced = placement
+                match = nil
+            }
+        }
         if let match {
             let event = receiver.ingest(decoded: match.frame)
             if event != .unreadable {
                 status.locked = true
-                status.pose = match.pose
+                status.pose = match.pose.moved(by: origin)
             }
             if case .complete(let message) = event { status.message = message }
         }
@@ -292,7 +384,8 @@ public struct HaloScanner: Sendable {
         } else {
             smallFrames = max(0, smallFrames - 2)
         }
-        status.moveCloser = smallFrames >= 10
+        status.moveCloser = smallFrames >= 10 || status.misplaced == .tooFar
+        if status.message == nil { forgetIfAbandoned(locked: status.locked) }
         status.collected = receiver.collected
         return status
     }

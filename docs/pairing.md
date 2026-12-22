@@ -1,6 +1,6 @@
 # Pairing with Screon Orb
 
-How an iPhone or iPad pairs with a Mac running **Screon Link**, and how two iOS devices hand saved computers to each other.
+How an iPhone or iPad pairs with a Mac running **Screon for Mac**, and how two iOS devices hand saved computers to each other.
 This is Screon's own protocol; nothing here describes Apple's server. What is verified, and how, is in `app-status.md`.
 
 ## The idea
@@ -14,7 +14,7 @@ connection. Everything else travels over that connection, encrypted.
 | 1 | light, one way | The showing device draws a halo carrying a `PairingMessage`. |
 | 2 | Bonjour | The scanning device looks for the service named in the message (`_screon-link._tcp`). |
 | 3 | TCP | Handshake keyed by the secret from the halo (`PairingKit`). Both sides exchange long-term identity keys. |
-| 4 | TCP, encrypted | Mac: RFB to `127.0.0.1:5900` is relayed through the tunnel. Device: saved computers are sent once. |
+| 4 | TCP, encrypted | Mac: RFB to `127.0.0.1:5900` is relayed through the tunnel, or an App Mode invitation is sent. Device: saved computers are sent once. |
 
 Later connections to a paired Mac skip steps 1 and 2: the device finds the helper by its stable Bonjour name and both sides
 prove the keys they pinned.
@@ -99,3 +99,22 @@ connections at a time, a deadline on every read, handshake messages of at most 5
   Such a process could receive the Mac account login, because type 30 does not authenticate the server.
 - **Known gaps:** anyone on the network can make a code expire early by connecting to it (pairing is delayed, never hijacked).
   The pose is affine, so a strongly tilted or very close screen may not read. There is no fallback UI yet when scanning fails.
+
+## Aiming
+
+The scanner reads an orb only inside the circle on screen (`HaloAim`). The preview layer converts the circle to camera coordinates, the
+scanner crops the image to 1.5 radii around it, and an orb whose outline leaves the circle, or that is smaller than 45 % of it, is
+seen (`Status.misplaced` says which way to move) but contributes no frame. Once an orb is being read the limit is a little wider, so a
+trembling hand does not interrupt it. A message left half read for about 1.5 s is dropped.
+
+## App Mode by orb
+
+App Mode has a transport and keys of its own (`LinkTransport`). Its pairing link used to be shown as a QR code. Now the device scans the
+same orb and asks for `LinkRequest.appModeInvitation`; the Mac sends the link through the encrypted channel. The Mac answers only a
+device that has just scanned the orb on its screen, the link is single use, and the person at the Mac still approves with Touch ID or
+the account password. If they refuse, the tunnel pairing made a moment before is removed too, unless the device was already known.
+
+## Success
+
+Both screens draw the same particles (same `styleSeed`) and start the same animation when the handshake ends. Progress above 0 stops the
+data at once. The scanning device draws the orb without its data (`HaloView(transmitting: false)`), so it never shows the secret.

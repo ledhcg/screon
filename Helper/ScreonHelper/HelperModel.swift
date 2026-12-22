@@ -8,6 +8,7 @@ import LinkTransport
 import Observation
 import os
 import ServiceManagement
+import SwiftUI
 
 enum PermissionKind: CaseIterable {
     case accessibility, postEvents, screenRecording
@@ -24,6 +25,7 @@ struct PermissionSnapshot: Equatable {
     var screenRecording = false
 
     var allGranted: Bool { accessibility && postEvents && screenRecording }
+    var missingCount: Int { [accessibility, postEvents, screenRecording].filter { !$0 }.count }
     func isGranted(_ kind: PermissionKind) -> Bool {
         switch kind {
         case .accessibility: accessibility
@@ -33,13 +35,30 @@ struct PermissionSnapshot: Equatable {
     }
 }
 
-enum PairingState: Equatable {
-    case idle
-    /// `link` is the text the QR code holds, for "Copy Link" (an iPad without a usable camera pastes it).
-    case qr(image: NSImage?, link: String, expiry: Date)
-    case sas(expiry: Date)
+/// Pairing by comparing six digits, for a device without a usable camera. Pairing with the orb is `ScreenLink.pairing`.
+enum DigitPairing: Equatable {
+    case off
+    case waiting(expiry: Date)
     case paired(name: String)
-    case failed
+    case expired
+}
+
+/// One device as the user thinks of it. It can hold two pairings with keys of their own: the Screen Sharing tunnel and App Mode.
+struct DeviceEntry: Identifiable, Equatable {
+    var id: String
+    var name: String
+    var addedAt: Date
+    var tunnel: Data?
+    var appMode: Data?
+    var isConnected = false
+
+    /// iOS names devices "iPhone" or "iPad" unless the owner renamed them here.
+    var symbol: String {
+        if name.localizedCaseInsensitiveContains("ipad") { return "ipad" }
+        return name.localizedCaseInsensitiveContains("iphone") ? "iphone" : "ipad.and.iphone"
+    }
+
+    var displayName: String { name.isEmpty ? String(localized: "Unnamed device") : name }
 }
 
 enum UpdateState: Equatable {
@@ -59,27 +78,32 @@ enum SettingsKey {
     static let checkUpdatesAutomatically = "checkUpdatesAutomatically"
     static let onboardingDone = "onboardingDone"
     static let lastUpdateCheck = "lastUpdateCheck"
+    /// App Mode key hash (hex) → tunnel fingerprint (hex) of the same physical device. Display only: it decides nothing about trust.
+    static let sameDevice = "sameDevice"
 }
 
 /// The helper's state, for the menu bar UI. Owns the `HelperService`, the link listener and the paired-device store.
 @MainActor @Observable
 final class HelperModel {
     static let shared = HelperModel()
-    static let identityLabel = "link"
-    static let identityTagPrefix = "app.screon.helper.identity"
+    nonisolated static let identityLabel = "link"
+    nonisolated static let identityTagPrefix = "app.screon.helper.identity"
 
     // MARK: Published state
 
     private(set) var status = HelperStatus()
     private(set) var startError: String?
     private(set) var pairedDevices: [PairedDevice] = []
-    private(set) var pairing: PairingState = .idle
+    private(set) var digits: DigitPairing = .off
+    let link = ScreenLink()
     private(set) var permissions = PermissionSnapshot()
     private(set) var update: UpdateState = .idle
     private(set) var loginItemStatus: SMAppService.Status = .notRegistered
     private(set) var loginItemError = false
     /// A setting that needs the service to restart changed while an iPad was connected.
     private(set) var restartPending = false
+    /// The page the main window shows.
+    var section = MainSection.overview
 
     var askBeforeEachSession: Bool { didSet { UserDefaults.standard.set(askBeforeEachSession, forKey: SettingsKey.askBeforeEachSession) } }
     var useVirtualStage: Bool {
@@ -109,8 +133,11 @@ final class HelperModel {
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored private var permissionTask: Task<Void, Never>?
     @ObservationIgnored private var pairingTask: Task<Void, Never>?
-    @ObservationIgnored private var rotationTask: Task<Void, Never>?
-    @ObservationIgnored private var pairingBaseline: Set<Data> = []
+    @ObservationIgnored private var pairingBaseline: [Data: Date] = [:]
+    @ObservationIgnored private var sameDevice: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: SettingsKey.sameDevice) as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: SettingsKey.sameDevice) }
+    }
     @ObservationIgnored private var restarting = false
 
     private init() {
@@ -134,9 +161,17 @@ final class HelperModel {
     func launch() async {
         refreshLoginItem()
         refreshPermissions()
+        windows.onVisibilityChange = { [weak self] visible in self?.uiVisible(visible, key: "windows") }
         startPermissionPolling()
-        await startService()
+        link.makeInvitation = { [weak self] in
+            guard let self else { throw CancellationError() }
+            return try await self.appModeInvitation()
+        }
         if !UserDefaults.standard.bool(forKey: SettingsKey.onboardingDone) { showOnboarding() }
+        // The two services are independent: Screen Sharing must work even if App Mode cannot start, and the other way round.
+        async let tunnel: Void = link.start()
+        await startService()
+        await tunnel
         if checkUpdatesAutomatically { await checkForUpdatesIfDue() }
     }
 
@@ -146,6 +181,7 @@ final class HelperModel {
         statusTask?.cancel()
         permissionTask?.cancel()
         await listener?.server.closePairingWindow()
+        await link.stop()
         await service?.stop()
         service = nil
         listener = nil
@@ -161,14 +197,24 @@ final class HelperModel {
 
             // The file-based keychain: the data-protection keychain needs a provisioning profile that a Developer ID app
             // distributed outside the App Store does not have.
-            let identities = KeychainIdentityStore(tagPrefix: Self.identityTagPrefix, useDataProtectionKeychain: false)
-            _ = try identities.loadOrCreate(role: .helper, label: Self.identityLabel)
-            let identity = LinkSecIdentity(try identities.secIdentity(label: Self.identityLabel))
+            // Off the main actor, like the tunnel's identity: macOS may ask the user before it answers.
+            let (tag, label) = (Self.identityTagPrefix, Self.identityLabel)
+            let identity = try await Task.detached {
+                let identities = KeychainIdentityStore(tagPrefix: tag, useDataProtectionKeychain: false)
+                _ = try identities.loadOrCreate(role: .helper, label: label)
+                return LinkSecIdentity(try identities.secIdentity(label: label))
+            }.value
 
             let approvals = approvals
             let settings = HelperPairingSettings(
                 identity: identity, macName: Host.current().localizedName ?? "Mac", pairedDevices: store,
-                approvalHandler: { request in await approvals.request(request) },
+                approvalHandler: { [weak self] request in
+                    let allowed = await approvals.request(request)
+                    if case .newPairing(.qr) = request.reason {
+                        Task { @MainActor in await self?.invitationAnswered(allowed, device: request.deviceSPKIHash) }
+                    }
+                    return allowed
+                },
                 askBeforeEachSession: { UserDefaults.standard.bool(forKey: SettingsKey.askBeforeEachSession) })
             let listener = try LinkServerListener(settings: settings, audio: false)
             var options = HelperServiceOptions()
@@ -191,14 +237,14 @@ final class HelperModel {
     }
 
 #if DEBUG
-    /// Debug builds only: `SCREON_HELPER_QR_OUT=<file>` writes the pairing link there (the same text the QR code holds), so a
+    /// Debug builds only: `SCREON_HELPER_LINK_OUT=<file>` writes the pairing link there (the text a scanned orb leads to), so a
     /// device test can pair through the app's DEBUG `LINK_PAIRING` hook without a camera. Never compiled into Release.
     private func writeDebugPairingPayload(server: LinkServer) async {
-        guard let path = ProcessInfo.processInfo.environment["SCREON_HELPER_QR_OUT"], !path.isEmpty else { return }
+        guard let path = ProcessInfo.processInfo.environment["SCREON_HELPER_LINK_OUT"], !path.isEmpty else { return }
         do {
             let payload = try await server.makePairingQRPayload(hostHints: HostHints.current())
             try Data(try payload.encoded().utf8).write(to: URL(fileURLWithPath: path), options: .atomic)
-            log.fault("SCREON_HELPER_QR_OUT: wrote a pairing link (debug build only)")
+            log.fault("SCREON_HELPER_LINK_OUT: wrote a pairing link (debug build only)")
         } catch {
             log.error("could not write the debug pairing link: \(String(describing: error), privacy: .public)")
         }
@@ -215,7 +261,7 @@ final class HelperModel {
         await service?.stop()
         service = nil
         listener = nil
-        pairing = .idle
+        digits = .off
         restartPending = false
         await startService()
     }
@@ -251,7 +297,10 @@ final class HelperModel {
     }
 
     func disconnectAll() {
-        Task { await service?.disconnectAll() }
+        Task {
+            await service?.disconnectAll()
+            for session in link.sessions { await link.disconnect(fingerprint: session.fingerprint) }
+        }
     }
 
     func restoreWindows() {
@@ -261,31 +310,58 @@ final class HelperModel {
     func refreshPairedDevices() {
         let devices = store?.all() ?? []
         if devices != pairedDevices { pairedDevices = devices }
-        if case .qr = pairing, hasNewDevice(devices) { devicePaired(devices) }
-        if case .sas = pairing, hasNewDevice(devices) { devicePaired(devices) }
-    }
-
-    private func hasNewDevice(_ devices: [PairedDevice]) -> Bool {
-        devices.contains { !pairingBaseline.contains($0.spkiHash) }
-    }
-
-    private func devicePaired(_ devices: [PairedDevice]) {
-        let name = devices.last { !pairingBaseline.contains($0.spkiHash) }?.name ?? ""
-        pairingTask?.cancel()
-        pairing = .paired(name: name)
-        Task {
-            try? await Task.sleep(for: .seconds(2))
-            if case .paired = pairing { windows.close(id: WindowID.pairing) }
+        // A device that pairs again keeps its key and gets a new date.
+        if case .waiting = digits, let new = devices.last(where: { pairingBaseline[$0.spkiHash] != $0.pairedAt }) {
+            pairingTask?.cancel()
+            digits = .paired(name: new.name)
         }
     }
 
-    func rename(_ device: PairedDevice, to name: String) {
+    /// Both lists as one, newest first.
+    var devices: [DeviceEntry] {
+        let same = sameDevice
+        var result = link.devices.map { peer in
+            DeviceEntry(
+                id: peer.id, name: peer.name, addedAt: peer.addedAt, tunnel: peer.fingerprint,
+                isConnected: link.sessions.contains { $0.fingerprint == peer.fingerprint })
+        }
+        for device in pairedDevices {
+            let isConnected = status.sessions.contains { $0.deviceID == device.spkiHash }
+            if let twin = same[device.spkiHash.hex], let index = result.firstIndex(where: { $0.id == twin && $0.appMode == nil }) {
+                result[index].appMode = device.spkiHash
+                result[index].isConnected = result[index].isConnected || isConnected
+            } else {
+                result.append(DeviceEntry(
+                    id: device.spkiHash.hex, name: device.name, addedAt: device.pairedAt, appMode: device.spkiHash, isConnected: isConnected))
+            }
+        }
+        return result.sorted { $0.addedAt > $1.addedAt }
+    }
+
+    func rename(_ entry: DeviceEntry, to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        do { _ = try store?.rename(spkiHash: device.spkiHash, to: trimmed) } catch {
-            log.error("rename failed: \(String(describing: error), privacy: .public)")
+        if let hash = entry.appMode {
+            do { _ = try store?.rename(spkiHash: hash, to: trimmed) } catch {
+                log.error("rename failed: \(String(describing: error), privacy: .public)")
+            }
+            refreshPairedDevices()
         }
-        refreshPairedDevices()
+        if let fingerprint = entry.tunnel { Task { await link.rename(fingerprint: fingerprint, to: trimmed) } }
+    }
+
+    /// Forgets the device in both lists and ends whatever it has open.
+    func remove(_ entry: DeviceEntry) {
+        if let hash = entry.appMode {
+            sameDevice[hash.hex] = nil
+            if let device = pairedDevices.first(where: { $0.spkiHash == hash }) { revoke(device) }
+        }
+        if let fingerprint = entry.tunnel { Task { await link.remove(fingerprint: fingerprint) } }
+    }
+
+    func disconnect(_ entry: DeviceEntry) {
+        for session in status.sessions where session.deviceID == entry.appMode { disconnect(sessionID: session.id) }
+        if let fingerprint = entry.tunnel { Task { await link.disconnect(fingerprint: fingerprint) } }
     }
 
     /// Removes the pairing and closes the device's live sessions.
@@ -306,108 +382,104 @@ final class HelperModel {
 
     // MARK: Pairing
 
-    /// How long a code stays on screen before the Mac shows a new one. An older code still works until it expires (the server keeps up to
-    /// four), so an iPad that read one just before the change is not turned away.
-    static let codeRotation: TimeInterval = 60
-
-    func beginQRPairing() {
-        guard let server = listener?.server else { return }
-        startPairing()
-        pairing = .idle
+    /// Opens the pairing window with a fresh orb.
+    func beginPairing() {
+        cancelDigits()
+        showPairingWindow()
         Task {
-            do {
-                try await showNewCode(from: server)
-            } catch {
-                log.error("could not create a pairing code: \(String(describing: error), privacy: .public)")
-                pairing = .failed
-            }
+            await link.checkScreenSharing()
+            await link.beginPairing()
         }
     }
 
-    /// Issues a code and shows it. The window stays as it is: only the code changes.
-    private func showNewCode(from server: LinkServer) async throws {
-        let payload = try await server.makePairingQRPayload(hostHints: HostHints.current())
-        let link = try payload.encoded()
-        pairing = .qr(image: QRCode.image(for: link), link: link, expiry: payload.expiry)
-        watchPairingExpiry(payload.expiry)
-        rotateCode(after: Self.codeRotation)
+    /// The text a device that has just scanned the orb gets over the encrypted connection: address, key pin and a single-use secret of
+    /// the App Mode service. The person at the Mac still has to approve.
+    private func appModeInvitation() async throws -> String {
+        guard let server = listener?.server else { throw LinkSessionError.transport("not running") }
+        return try await server.makePairingQRPayload(hostHints: HostHints.current()).encoded()
     }
 
-    /// While the code is on screen, a new one replaces it every `interval` seconds, so a code seen over a shoulder or in a photo goes
-    /// stale quickly, and a Mac left on the pairing window never shows a code that has expired.
-    private func rotateCode(after interval: TimeInterval) {
-        rotationTask?.cancel()
-        rotationTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(interval))
-            guard let self, !Task.isCancelled, case .qr = self.pairing, let server = self.listener?.server else { return }
-            do { try await self.showNewCode(from: server) } catch {
-                self.log.error("could not renew the pairing code: \(String(describing: error), privacy: .public)")
-                self.pairing = .failed
+    private func invitationAnswered(_ allowed: Bool, device hash: Data) async {
+        guard case .approving = link.pairing else { return }
+        guard allowed else { return await link.invitationFinished(accepted: false) }
+        // Approved: the device is stored within a moment, when the handshake completes. That is when both screens celebrate.
+        let started = Date()
+        while Date().timeIntervalSince(started) < 10 {
+            if let device = store?.device(spkiHash: hash), device.pairedAt.timeIntervalSince(started) > -5 {
+                if let twin = link.arrivingDeviceID { sameDevice[hash.hex] = twin }
+                await link.invitationFinished(accepted: true)
+                refreshPairedDevices()
+                return
             }
+            try? await Task.sleep(for: .milliseconds(50))
         }
+        await link.invitationFinished(accepted: false)
     }
 
-    /// Where an iPad reaches this Mac, for typing into "Pair with code": every host hint (the `.local` name, LAN addresses,
-    /// a Tailscale address for use away from home) and the listening port.
-    var pairingAddress: (hosts: [String], port: UInt16)? {
-        let hosts = HostHints.current()
-        guard let port = status.listeningPort, !hosts.isEmpty else { return nil }
-        return (hosts, port)
+    /// Takes back the pairing that has just been made, App Mode included.
+    func undoLastPairing() {
+        guard let peer = link.lastPaired else { return }
+        if let entry = devices.first(where: { $0.id == peer.id }) { remove(entry) }
+        beginPairing()
     }
 
-    func copyPairingLink() {
-        guard case .qr(_, let link, _) = pairing else { return }
-        NSPasteboard.general.clearContents()
-        // Transient: clipboard managers should not keep a pairing secret around after it expires.
-        NSPasteboard.general.setString(link, forType: .string)
-        NSPasteboard.general.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
-    }
-
-    func beginSASPairing() {
+    /// Pairing for App Mode without a camera: both devices show six digits to compare.
+    func beginDigitPairing() {
         guard let server = listener?.server else { return }
-        startPairing()
+        showPairingWindow()
+        pairingBaseline = Dictionary(pairedDevices.map { ($0.spkiHash, $0.pairedAt) }, uniquingKeysWith: { first, _ in first })
         let duration = PairingAdmission.defaultWindow
+        let expiry = Date().addingTimeInterval(duration)
+        digits = .waiting(expiry: expiry)
         Task {
+            await link.endPairing()
             await server.openPairingWindow(method: .sas, duration: duration)
-            let expiry = Date().addingTimeInterval(duration)
-            pairing = .sas(expiry: expiry)
-            watchPairingExpiry(expiry)
+            watchDigits(until: expiry)
         }
     }
 
-    private func startPairing() {
-        rotationTask?.cancel()
-        pairingBaseline = Set(pairedDevices.map(\.spkiHash))
-        windows.show(id: WindowID.pairing, title: String(localized: "Pair a New iPad"), onClose: { [weak self] in self?.cancelPairing() }) {
-            PairingView(model: self)
-        }
+    private func showPairingWindow() {
+        windows.show(
+            id: WindowID.pairing, title: String(localized: "Pair a Device"), style: .pairing, onClose: { [weak self] in self?.cancelPairing() }
+        ) { PairingView(model: self) }
     }
 
-    private func watchPairingExpiry(_ expiry: Date) {
+    private func watchDigits(until expiry: Date) {
         pairingTask?.cancel()
         pairingTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for: .milliseconds(500))
                 guard let self, !Task.isCancelled else { return }
                 self.refreshPairedDevices()
                 if Date() >= expiry {
-                    switch self.pairing {
-                    case .qr, .sas: self.pairing = .failed
-                    default: break
-                    }
+                    if case .waiting = self.digits { self.digits = .expired }
                     return
                 }
             }
         }
     }
 
-    /// Closes the SAS window, burns the QR offers on screen and cancels approvals still waiting.
-    func cancelPairing() {
+    private func cancelDigits() {
         pairingTask?.cancel()
-        rotationTask?.cancel()
-        pairing = .idle
-        guard let server = listener?.server else { return }
-        Task { await server.closePairingWindow() }
+        digits = .off
+    }
+
+    /// The window closed: no code works any more and approvals still waiting are cancelled.
+    func cancelPairing() {
+        cancelDigits()
+        let server = listener?.server
+        Task {
+            await link.endPairing()
+            await server?.closePairingWindow()
+        }
+    }
+
+    /// Where a device reaches this Mac, for typing into "Pair with code": every host hint (the `.local` name, LAN addresses, a Tailscale
+    /// address for use away from home) and the listening port.
+    var pairingAddress: (hosts: [String], port: UInt16)? {
+        let hosts = HostHints.current()
+        guard let port = status.listeningPort, !hosts.isEmpty else { return nil }
+        return (hosts, port)
     }
 
     // MARK: Permissions
@@ -421,11 +493,26 @@ final class HelperModel {
         if next != permissions { permissions = next }
     }
 
+    /// The parts of the interface on screen now. While there are none, nothing is polled: the service reports a lost permission by itself.
+    @ObservationIgnored private var visibleParts: Set<String> = []
+
+    func uiVisible(_ visible: Bool, key: String) {
+        let wasIdle = visibleParts.isEmpty
+        if visible { visibleParts.insert(key) } else { visibleParts.remove(key) }
+        if wasIdle != visibleParts.isEmpty { startPermissionPolling() }
+    }
+
     private func startPermissionPolling() {
         permissionTask?.cancel()
+        refreshPermissions()
+        guard !visibleParts.isEmpty else { return }
         permissionTask = Task { [weak self] in
+            var tick = 0
             while !Task.isCancelled {
+                if tick % 5 == 0 { await self?.link.checkScreenSharing() }
+                tick += 1
                 try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
                 self?.refreshPermissions()
             }
         }
@@ -447,6 +534,7 @@ final class HelperModel {
     var localNetworkNote: LocalNetworkNote { status.isRunning ? .listening : .unknown }
 
     enum SettingsPane: String {
+        case sharing = "x-apple.systempreferences:com.apple.Sharing-Settings.extension"
         case accessibility = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
         case screenRecording = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
         case localNetwork = "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork"
@@ -456,16 +544,18 @@ final class HelperModel {
         if let url = URL(string: pane.rawValue) { NSWorkspace.shared.open(url) }
     }
 
-    func showOnboarding() {
+    /// The main window, on `section` when given.
+    func showMain(_ section: MainSection? = nil) {
         refreshPermissions()
-        windows.show(id: WindowID.onboarding, title: String(localized: "Set Up Screon Helper")) {
-            OnboardingView(model: self)
-        }
+        refreshLoginItem()
+        if let section { self.section = section }
+        windows.show(id: WindowID.main, title: "Screon", style: .main) { MainWindow(model: self) }
     }
 
-    func finishOnboarding() {
+    /// First launch: the main window on the page that says what is missing.
+    func showOnboarding() {
         UserDefaults.standard.set(true, forKey: SettingsKey.onboardingDone)
-        windows.close(id: WindowID.onboarding)
+        showMain(permissions.allGranted ? .overview : .permissions)
     }
 
     /// Some grants only take effect in a new process. The new instance waits for this one to exit (`--relaunch`).
@@ -545,13 +635,45 @@ final class HelperModel {
         return "\(version) (\(build))"
     }
 
+    /// One line that says how things stand, for the menu bar panel and the overview.
+    var summary: (level: StatusDot.Level, text: LocalizedStringKey) {
+        if link.isStarting || status.phase == .starting { return (.idle, "Starting…") }
+        if !link.isListening && startError != nil { return (.warning, "Not running") }
+        if isInUse { return (.good, "A device is using this Mac") }
+        return needsAttention ? (.warning, "Ready, with limits") : (.good, "Ready")
+    }
+
+    /// Anyone using this Mac right now, through either service.
+    var isInUse: Bool { !status.sessions.isEmpty || !link.sessions.isEmpty }
+
+    /// Something keeps part of the app from working.
+    var needsAttention: Bool {
+        startError != nil || !link.isListening || !permissions.allGranted || link.screenSharing == .off || !blockingIssues.isEmpty
+    }
+
+    /// Issues worth a line of their own: permissions and start failures have better places.
+    var blockingIssues: [HelperStatus.Issue] {
+        status.issues.filter {
+            switch $0 {
+            case .permissionMissing, .failed: false
+            default: true
+            }
+        }
+    }
+
     var menuBarSymbol: String {
-        if !status.issues.isEmpty || startError != nil { return "exclamationmark.triangle" }
-        return status.sessions.isEmpty ? "display" : "ipad.and.iphone"
+        if startError != nil && !link.isListening { return "exclamationmark.triangle" }
+        return isInUse ? "circle.hexagongrid.circle.fill" : "circle.hexagongrid.circle"
     }
 }
 
 enum WindowID {
-    static let onboarding = "onboarding"
+    static let main = "main"
     static let pairing = "pairing"
+}
+
+enum MainSection: Hashable, CaseIterable { case overview, devices, permissions, settings }
+
+extension Data {
+    var hex: String { map { String(format: "%02x", $0) }.joined() }
 }

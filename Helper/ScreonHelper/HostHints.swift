@@ -1,11 +1,8 @@
-import AppKit
-import CoreImage
-import CoreImage.CIFilterBuiltins
 import Darwin
 import Foundation
 import SystemConfiguration
 
-/// Names and addresses the iPad may try when it scans the pairing QR code. They are hints only: the iPad pins the Mac's key,
+/// Names and addresses the iPad may try when it pairs for App Mode. They are hints only: the iPad pins the Mac's key,
 /// so a wrong or spoofed hint cannot redirect pairing to another machine.
 enum HostHints {
     static let maxCount = 4
@@ -61,19 +58,5 @@ enum HostHints {
         if parts[0] == 169 && parts[1] == 254 { return false }  // link-local
         if parts[0] == 127 || parts[0] == 0 { return false }
         return true
-    }
-}
-
-enum QRCode {
-    /// A crisp (nearest-neighbour) QR image for `text`, `points` wide. Error correction M.
-    static func image(for text: String, points: CGFloat = 260) -> NSImage? {
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(text.utf8)
-        filter.correctionLevel = "M"
-        guard let output = filter.outputImage else { return nil }
-        let scale = max(1, (points * 2 / output.extent.width).rounded(.down))
-        let scaled = output.samplingNearest().transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        guard let cgImage = CIContext().createCGImage(scaled, from: scaled.extent) else { return nil }
-        return NSImage(cgImage: cgImage, size: NSSize(width: points, height: points))
     }
 }

@@ -25,11 +25,9 @@ __pycache__/
 .claude/settings.local.json
 CLAUDE.local.md
 
-# Screon Link (Mac helper): generated project, local build output and signing
-Mac/*.xcodeproj
-Mac/build/
-Mac/Signing.local.xcconfig
-# Screon Helper (macOS): generated project, per-machine signing, local builds
+# Left over from the former Screon Link app (now part of Helper/)
+Mac/
+# Screon for Mac (macOS): generated project, per-machine signing, local builds
 Helper/*.xcodeproj
 Helper/Signing.local.xcconfig
 Helper/build/

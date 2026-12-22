@@ -143,7 +143,7 @@ struct LauncherView: View {
     private func permissionBanner(_ hints: [String]) -> some View {
         Label {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Screon Helper needs permission on the Mac").font(.headline)
+                Text("Screon needs permission on the Mac").font(.headline)
                 ForEach(hints, id: \.self) { Text($0).font(.subheadline).foregroundStyle(.secondary) }
             }
         } icon: {

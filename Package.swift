@@ -21,7 +21,6 @@ let package = Package(
         .library(name: "LinkTransport", targets: ["LinkTransport"]),
         .library(name: "WindowKit", targets: ["WindowKit"]),
         .library(name: "HelperCore", targets: ["HelperCore"]),
-        .library(name: "VisualCode", targets: ["VisualCode"]),
     ],
     targets: [
         .systemLibrary(name: "CZlib", path: "Sources/CZlib"),
@@ -75,11 +74,6 @@ let package = Package(
             name: "HelperCore", dependencies: ["LinkProtocol", "LinkTransport", "Localization"],
             resources: [.process("Resources")]
         ),
-        // The animated pairing code (Mac side draws it, iPad side reads it): grid layout, frames, camera decoder. Pure, no UI.
-        .target(
-            name: "VisualCode",
-            swiftSettings: [.unsafeFlags(["-O"], .when(configuration: .debug))] // the decoder runs on every camera picture
-        ),
         .executableTarget(
             name: "mock-link-helper",
             dependencies: ["LinkProtocol", "LinkTransport"],
@@ -104,7 +98,6 @@ let package = Package(
         .testTarget(name: "LinkProtocolTests", dependencies: ["LinkProtocol"]),
         .testTarget(name: "LinkTransportTests", dependencies: ["LinkTransport", "LinkProtocol"]),
         .testTarget(name: "WindowKitTests", dependencies: ["WindowKit", "LinkProtocol", "InputKit", "Localization"]),
-        .testTarget(name: "VisualCodeTests", dependencies: ["VisualCode"]),
         .testTarget(name: "HelperCoreTests", dependencies: ["HelperCore", "LinkProtocol", "LinkTransport", "Localization"]),
     ]
 )

@@ -35,11 +35,11 @@ public struct HelperStatus: Sendable, Equatable {
             switch self {
             case .permissionMissing(.accessibility): tr("Accessibility permission is missing. Windows cannot be tracked or controlled.")
             case .permissionMissing(.screenRecording): tr("Screen Recording permission is missing. Windows cannot be streamed.")
-            case .permissionMissing: tr("A permission that Screon Helper needs is missing.")
+            case .permissionMissing: tr("A permission that Screon needs is missing.")
             case .stageUnavailable: tr("The virtual display is unavailable. Windows are resized where they are.")
             case .macLocked: tr("This Mac is locked. Unlock it to continue streaming windows.")
             case .secureInput: tr("Typing is blocked by a password field on this Mac.")
-            case .failed: tr("Screon Helper could not start listening for iPads.")
+            case .failed: tr("Screon could not start listening for devices.")
             }
         }
     }

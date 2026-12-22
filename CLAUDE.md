@@ -24,11 +24,11 @@ Sources/WindowKit      iPad-side window model, stream/input glue for App Mode
 Sources/HelperCore     Mac-side helper logic (macOS only): capture, window control, authorization, files
 Sources/CZlib          system zlib module map
 Tools/rfbprobe         diagnostic CLI against a real server        Tools/mock-rfb-server  fake server for E2E tests (127.0.0.1)
-Tools/replay-check     independent Python ZRLE encoder/decoder     Tools/mock-link-helper  fake Screon Helper for App Mode (127.0.0.1)
-Helper/                macOS menu-bar helper app (project.yml = source of truth; ScreonHelper.xcodeproj is generated)
+Tools/replay-check     independent Python ZRLE encoder/decoder     Tools/mock-link-helper  fake Mac app for App Mode (127.0.0.1)
+Helper/                Screon for Mac: window and menu bar app (project.yml = source of truth; the .xcodeproj is generated). Orb pairing, the
+                       encrypted Screen Sharing tunnel (`ScreenLink`) and App Mode (`HelperModel` → `HelperCore`)
 scripts/               helper release skeletons (make-helper-dmg.sh, sign-update-manifest.swift)
 App/                   SwiftUI app (project.yml = source of truth; the .xcodeproj is generated and git-ignored)
-Mac/                   Screon Link, the Mac helper (own project.yml; menu bar app, sandboxed)
 docs/                  pairing.md (halo pairing design), protocol-notes.md (what Apple's server does), app-status.md (what is verified)
 ```
 Dependency direction: `App` → `SessionKit`/`RemoteDisplay`/`ConnectionKit` → `InputKit` → `RFBKit` → `RFBCrypto`

@@ -281,7 +281,7 @@ struct RemoteWindowStatusTests {
     }
 
     @Test func versionMismatchNamesTheSideToUpdate() {
-        #expect(RemoteWindowOverlay.versionMismatch(.helper).message == "Update Screon Helper on the Mac.")
+        #expect(RemoteWindowOverlay.versionMismatch(.helper).message == "Update Screon on the Mac.")
         #expect(RemoteWindowOverlay.versionMismatch(.screon).message == "Update Screon on this device.")
     }
 
@@ -323,7 +323,7 @@ struct RemoteWindowStatusTests {
         helper.apply(.permission(.accessibility, .granted))
         #expect(present(helper: helper).overlay == nil)
         for kind in [LinkPermissionKind.accessibility, .screenRecording, .localNetwork, .inputMonitoring, .automation] {
-            #expect(RemoteWindowOverlay.permissionMissing(kind).message?.contains("Screon Helper") == true)
+            #expect(RemoteWindowOverlay.permissionMissing(kind).message?.contains("Screon") == true)
         }
     }
 

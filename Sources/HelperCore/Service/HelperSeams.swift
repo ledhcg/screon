@@ -101,7 +101,7 @@ public final class IOPMDisplayAwakeAssertion: DisplayAwakeAssertion, @unchecked 
             var id: IOPMAssertionID = 0
             let result = IOPMAssertionCreateWithName(
                 kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                "Screon Helper is streaming windows" as CFString, &id)
+                "Screon is streaming windows" as CFString, &id)
             if result == kIOReturnSuccess { assertion = id; held = true }
         }
     }

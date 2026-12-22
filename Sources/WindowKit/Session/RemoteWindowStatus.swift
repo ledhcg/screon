@@ -144,8 +144,8 @@ public enum RemoteWindowOverlay: Sendable, Equatable {
         case .windowClosed: tr("This window was closed on the Mac.")
         case .appQuit: tr("The app was quit on the Mac.")
         case .macLocked: tr("The Mac is locked")
-        case .permissionMissing: tr("Screon Helper needs permission on the Mac")
-        case .versionMismatch: tr("Screon and Screon Helper cannot talk to each other")
+        case .permissionMissing: tr("Screon needs permission on the Mac")
+        case .versionMismatch: tr("Screon here and on the Mac cannot talk to each other")
         case .deviceRevoked: tr("This device is no longer paired")
         case .identityChanged: tr("This is not the Mac you paired with")
         case .denied: tr("The Mac declined the connection")
@@ -168,7 +168,7 @@ public enum RemoteWindowOverlay: Sendable, Equatable {
         case .versionMismatch(let target):
             switch target {
             case .screon: tr("Update Screon on this device.")
-            case .helper: tr("Update Screon Helper on the Mac.")
+            case .helper: tr("Update Screon on the Mac.")
             }
         case .deviceRevoked: tr("The Mac removed this device. Pair it again to continue.")
         case .identityChanged: tr("The Mac's identity changed, or this is another Mac. Pair again only if you trust it.")
@@ -210,11 +210,11 @@ public enum RemoteWindowOverlay: Sendable, Equatable {
 
     static func permissionHint(_ kind: LinkPermissionKind) -> String {
         switch kind {
-        case .screenRecording: tr("Allow Screon Helper to record the screen in System Settings, Privacy & Security.")
-        case .accessibility: tr("Allow Screon Helper to control the computer in System Settings, Privacy & Security, Accessibility.")
-        case .inputMonitoring: tr("Allow Screon Helper in System Settings, Privacy & Security, Input Monitoring.")
-        case .automation: tr("Allow Screon Helper in System Settings, Privacy & Security, Automation.")
-        case .localNetwork: tr("Allow Screon Helper to use the local network in System Settings, Privacy & Security.")
+        case .screenRecording: tr("On the Mac, allow Screon to record the screen in System Settings, Privacy & Security.")
+        case .accessibility: tr("On the Mac, allow Screon to control the computer in System Settings, Privacy & Security, Accessibility.")
+        case .inputMonitoring: tr("On the Mac, allow Screon in System Settings, Privacy & Security, Input Monitoring.")
+        case .automation: tr("On the Mac, allow Screon in System Settings, Privacy & Security, Automation.")
+        case .localNetwork: tr("On the Mac, allow Screon to use the local network in System Settings, Privacy & Security.")
         }
     }
 }
@@ -232,7 +232,7 @@ public enum RemoteWindowBanner: Sendable, Equatable {
             switch reason {
             case .unknownWindow: tr("The Mac can no longer find this window.")
             case .limit: tr("The Mac is already streaming as many windows as it allows.")
-            case .permission: tr("Screon Helper needs permission to record the screen.")
+            case .permission: tr("Screon on the Mac needs permission to record the screen.")
             case .transient: tr("The Mac could not start streaming this window. Trying again may help.")
             }
         }

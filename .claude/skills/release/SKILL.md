@@ -12,7 +12,7 @@ description: Prepare a Screon release. Use only when the maintainer explicitly a
    maintainer's team (kept in `App/Signing.local.xcconfig`, never committed), upload to TestFlight/App Store.
 4. Tag `vX.Y.Z` and create the GitHub release **only on request**. Never push tags or publish unless asked.
 
-## Helper branch (Screon Helper for the Mac, only when the maintainer asks)
+## Helper branch (Screon for Mac for the Mac, only when the maintainer asks)
 
 1. Run `verify` including the helper build; bump the helper version in `Helper/project.yml`; add its CHANGELOG line.
 2. Run the manual workflow `.github/workflows/helper-release.yml` (or the same steps locally with the maintainer's Developer ID):

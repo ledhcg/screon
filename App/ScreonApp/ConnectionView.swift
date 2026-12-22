@@ -346,7 +346,7 @@ struct ConnectionView: View {
                 if connection.helper != nil {
                     Button("Open App Mode windows", systemImage: "macwindow") { openAppMode(of: connection) }
                 }
-                Button(connection.helper == nil ? "Set up App Mode…" : "Pair App Mode again…", systemImage: "qrcode.viewfinder") {
+                Button(connection.helper == nil ? "Set up App Mode…" : "Pair App Mode again…", systemImage: "macwindow.badge.plus") {
                     pairingFor = connection
                 }
                 if connection.helper != nil {
@@ -362,7 +362,7 @@ struct ConnectionView: View {
     private func deleteMessage(for connection: SavedConnection) -> String {
         connection.helper == nil
             ? String(localized: "This removes the computer and its saved password from this device.")
-            : String(localized: "This removes the computer, its saved password and its App Mode pairing from this device. The Mac still lists this device as paired: remove it in the Screon Helper menu on the Mac to take that away too.")
+            : String(localized: "This removes the computer, its saved password and its App Mode pairing from this device. The Mac still lists this device as paired: remove it in Screon on the Mac to take that away too.")
     }
 
     /// When there is nothing to choose yet: say what to do on the Mac side instead of leaving the screen empty.

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **One Mac app: Screon.** Screon Helper (App Mode) and Screon Link (encrypted Screen Sharing) are now one app, version 0.4.0, with a window
+  (Overview, Devices, Permissions, Settings) and a compact menu bar panel. It keeps the helper's bundle identifier, so permissions
+  already granted and App Mode pairings stay. Devices paired with Screon Link have to scan an orb once more.
+- **The orb replaces the QR code.** App Mode is set up by scanning the same orb. The QR code, the animated visual code (`VisualCode`) and
+  the copied pairing link are gone; six digits remain for a device without a camera.
+- The Mac app rests when nobody is connected: it no longer reads every window of the Mac each second. Measured idle on one Mac:
+  0.11 s of CPU time per minute instead of 0.71 s, and 48 MB instead of 102 MB for the two apps together.
+- Fix: the Mac app stayed without a window while macOS asked for Keychain access.
+- App Mode, the session settings sheet, Tailscale and everything else from the beta branch are now in the same app as the orb, the tunnel,
+  drag lock and Hold.
+- security: an App Mode invitation is sent only to a device that has just scanned the orb on screen, over the encrypted connection, once.
+- **An orb is read only inside the circle.** The scanner used to read an orb anywhere in the camera picture. It now looks only around the
+  circle on screen, refuses an orb that is outside, cut off, too small or too large for it, and says which way to move.
+- **Success looks the same on both screens.** When a pairing or a transfer finishes, the orb on the Mac and the orb on the iPhone or iPad
+  burst and condense into a ring with a check mark at the same moment. The scanning device used to go black. Reduce Motion shows the end
+  state at once. The animation carries no data (test `successAnimationCarriesNoData`).
+
 - Screon Helper 0.3.2 (build 9): App Mode works with Macs on macOS 15 and 26 (QUIC one-way streams, issue #7), and the helper no
   longer aborts when a window resize is cancelled in builds made with Xcode 26 (issue #6). Helper 0.3.1 announces it.
 - App Mode over QUIC: on macOS 15 and 26 no window, input or audio stream could open (iPadOS 26 not checked), so App Mode showed

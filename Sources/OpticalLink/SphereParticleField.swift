@@ -19,7 +19,17 @@ public struct SphereParticleField: Sendable {
         var color: SIMD3<Float>
         var size: Float
         var light: Float
+        /// Where the particle settles when pairing succeeds: on the ring, or on the check mark inside it.
+        var home = SIMD2<Float>.zero
+        /// 0...1: how late it leaves for `home`, so the shape condenses instead of snapping.
+        var delay: Float = 0
     }
+
+    /// Length of the success animation in seconds (`HaloAppearance.completion` runs 0...1 over it).
+    public static let successDuration = 1.9
+    private static let mint = SIMD3<Float>(0.34, 1, 0.66)
+    /// The check mark's corners, in halo units with y pointing down.
+    private static let check: [SIMD2<Float>] = [SIMD2(-0.42, 0.03), SIMD2(-0.12, 0.33), SIMD2(0.45, -0.31)]
 
     private let points: [Point]
     private let carriers: [SIMD2<Float>]
@@ -63,6 +73,25 @@ public struct SphereParticleField: Sendable {
                 let light = (glint ? Float(2.6) : 1.6 * unit()) * (0.14 + clump * clump)
                 cloud.append(Point(location: p * (1 - unit() * 0.055), color: warm ? Self.gold : Self.cyan,
                                    size: size, light: light))
+            }
+        }
+        // Separate generator: the look of the orb itself must not depend on the success animation.
+        var after = SplitMix64(seed: UInt64(seed) &* 0x9E37_79B9 &+ 0x53_5543)
+        let short = Self.check[1] - Self.check[0], long = Self.check[2] - Self.check[1]
+        let bend = sqrtf((short * short).sum()) / (sqrtf((short * short).sum()) + sqrtf((long * long).sum()))
+        for i in cloud.indices {
+            let spread = Float(after.triangular()), along = Float(after.unit())
+            cloud[i].delay = Float(after.unit())
+            if i < Self.bodyCount {
+                let loose = after.unit() < 0.14
+                let radius = 0.98 + spread * (loose ? 0.17 : 0.028)
+                cloud[i].home = SIMD2(cosf(along * 2 * .pi), sinf(along * 2 * .pi)) * radius
+            } else {
+                let start = along < bend
+                let from = start ? Self.check[0] : Self.check[1], step = start ? short : long
+                let p = from + step * (start ? along / bend : (along - bend) / (1 - bend))
+                cloud[i].home = p + SIMD2(spread, Float(after.triangular())) * 0.052
+                cloud[i].delay = 0.35 + 0.65 * along // the stroke is drawn from its short end to its long one
             }
         }
         points = cloud
@@ -131,6 +160,20 @@ public struct SphereParticleField: Sendable {
         }
     }
 
+    private static func ease(_ value: Float) -> Float {
+        let t = min(1, max(0, value))
+        return t * t * (3 - 2 * t)
+    }
+
+    /// The former data particles become the ring of light the burst throws off. Their places no longer depend on the data.
+    private static func shockwave(index: Int, jitter: SIMD2<Float>, clock: Float) -> HaloSprite {
+        let t = min(1, max(0, clock / 0.85))
+        let angle = Float(index) * 2.399_963
+        let radius = 0.55 + 0.85 * (1 - (1 - t) * (1 - t) * (1 - t)) + jitter.x * (0.4 + 1.6 * t)
+        let light: Float = t > 0 && t < 1 ? 0.42 * (1 - t) * (1 - t) : 0
+        return HaloSprite(position: SIMD2(cosf(angle), sinf(angle)) * radius, radius: 0.0052, alpha: light, color: mint)
+    }
+
     public func write(levels: HaloLevels, appearance: HaloAppearance, transmitting: Bool,
                       into buffer: UnsafeMutableBufferPointer<HaloSprite>) {
         precondition(buffer.count >= spriteCount)
@@ -142,6 +185,18 @@ public struct SphereParticleField: Sendable {
         let tilt = Float.pi / 12, roll = -Float.pi / 10
         let ct = cosf(tilt), st = sinf(tilt), cr = cosf(roll), sr = sinf(roll)
         let mask = Self.mask
+        // Success: the orb draws a breath, bursts, and its particles condense into a ring with a check mark.
+        let finishing = appearance.completion > 0
+        let clock = min(1, max(0, appearance.completion)) * Float(Self.successDuration)
+        let burstAt: Float = 0.34
+        let gather = Self.ease(clock / burstAt)
+        let release = max(0, min(1, (clock - burstAt) / 1.0))
+        let swell = sinf(.pi * sqrtf(release))
+        let reach = (1 - 0.30 * gather * (1 - release)) * (1 + 0.42 * swell)
+        let whirl = Rotation(1.5 * (1 - (1 - release) * (1 - release)))
+        let flash = 1 + 0.9 * gather * expf(-max(0, clock - burstAt) * 4.5)
+        let ringSpin = Rotation(3 * phase)
+        let unmask = transmitting && finishing ? min(1, clock / 0.25) : 1
         for (i, point) in points.enumerated() {
             let v = point.location
             let spin = i < Self.shellCount ? shell : (i < Self.bodyCount ? volume : ridge)
@@ -152,7 +207,7 @@ public struct SphereParticleField: Sendable {
             let light = 0.08 + 1.02 * max(0, depth) + 1.55 * rim * rim * rim
             // Interpolate before rotating the projection to avoid shimmer at mask edges.
             var open: Float = 1
-            if active {
+            if active || unmask < 1 {
                 let uv = pos * 224 + SIMD2<Float>(repeating: 256)
                 let u = Int(uv.x), v = Int(uv.y) // radius 1.08 keeps both in 14...498
                 let j = v * 512 + u
@@ -160,14 +215,27 @@ public struct SphereParticleField: Sendable {
                 let top = mask[j] + fx * (mask[j+1] - mask[j])
                 let bottom = mask[j+512] + fx * (mask[j+513] - mask[j+512])
                 open = top + fy * (bottom - top)
+                if !active { open += (1 - open) * unmask }
             }
             var alpha = point.light * light * open
             if point.color == Self.gold {
                 alpha *= 1 + 0.24 * appearance.tighten
                 if active { alpha = min(1.4, alpha) }
             }
-            buffer[i] = HaloSprite(position: registration.apply(pos), radius: point.size * (0.88 + 0.25 * depth),
-                                   alpha: alpha, color: point.color)
+            var sprite = HaloSprite(position: registration.apply(pos), radius: point.size * (0.88 + 0.25 * depth),
+                                    alpha: alpha, color: point.color)
+            if finishing {
+                let ring = i < Self.bodyCount
+                let settle = Self.ease((clock - burstAt - 0.10 - 0.50 * point.delay) / 0.72)
+                let home = ring ? ringSpin.apply(point.home) : point.home
+                let loose = whirl.apply(sprite.position) * reach
+                sprite.position = loose + (home - loose) * settle
+                sprite.radius += (0.0042 - sprite.radius) * settle
+                let settled = ring ? 0.10 + 0.34 * min(1, point.light) : 0.36 + 0.30 * min(1, point.light)
+                sprite.alpha = (alpha * flash) + (settled - alpha * flash) * settle
+                sprite.color += (Self.mint - sprite.color) * max(settle, 0.55 * release)
+            }
+            buffer[i] = sprite
         }
         // One rotation per cluster. Opposite offsets preserve its energy centroid.
         for (index, centre) in Self.centres.enumerated() {
@@ -181,6 +249,10 @@ public struct SphereParticleField: Sendable {
                 : Self.cyan + (SIMD3<Float>(1, 0.88, 0.89) - Self.cyan) * levels.hue[index]
             for j in 0..<count {
                 let offset = pilot ? pilots[start + j] : carriers[start + j]
+                if finishing {
+                    buffer[base + j] = Self.shockwave(index: base + j - points.count, jitter: offset, clock: clock - burstAt)
+                    continue
+                }
                 let position = registration.apply(centre + local.apply(offset))
                 buffer[base + j] = HaloSprite(position: position, radius: pilot ? 0.009 : 0.0048,
                                              alpha: active ? alpha : 0, color: color)

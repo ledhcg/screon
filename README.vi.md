@@ -25,7 +25,7 @@ Screen Sharing (RFB / VNC, gồm cả đăng nhập type 30 của Apple), thiế
 ## Chế độ ứng dụng (App Mode, beta)
 
 Ngoài chế độ RFB toàn màn hình, Screon đang có thêm **App Mode**: từng cửa sổ của Mac hiện trên iPad như các cửa sổ riêng, đổi
-kích thước được. Cần ứng dụng thanh menu **Screon Helper** (miễn phí) trên Mac, cấp quyền Trợ năng (Accessibility) và Ghi màn
+kích thước được. Cần ứng dụng **Screon cho Mac** (miễn phí), cấp quyền Trợ năng (Accessibility) và Ghi màn
 hình (Screen Recording), và **iPadOS 26**. Chế độ RFB không đổi và vẫn chạy trên iOS 18.
 
 - Đường truyền giữa iPad và helper luôn được mã hoá và xác thực hai chiều bằng khoá đã ghim; không có chế độ không mã hoá.
@@ -47,7 +47,7 @@ App Mode đang phát triển: xem [docs/app-status.md](docs/app-status.md) để
 
 - Chỉ đăng nhập type 30 của Apple bảo vệ thông tin đăng nhập. **Màn hình, phím gõ và clipboard đi không mã hoá qua RFB.**
   Hãy dùng trong mạng tin cậy hoặc đi qua đường hầm (SSH, VPN).
-- Ghép đôi với app trợ giúp tuỳ chọn trên Mac, Screon Link, thay đổi điều đó cho các máy Mac đã ghép: phiên làm việc chạy trong
+- Ghép đôi với ứng dụng tuỳ chọn trên Mac, Screon cho Mac, thay đổi điều đó cho các máy Mac đã ghép: phiên làm việc chạy trong
   đường hầm đã mã hoá và máy Mac được xác thực. Vẫn cần mật khẩu tài khoản Mac, và cổng 5900 vẫn mở cho client khác.
   Tính năng này chưa được thử giữa hai thiết bị thật; xem [docs/pairing.md](docs/pairing.md).
 - Xác thực VNC (type 2) dùng DES nên yếu. Nên dùng đăng nhập tài khoản (type 30).

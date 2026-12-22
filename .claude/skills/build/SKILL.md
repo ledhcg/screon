@@ -1,6 +1,6 @@
 ---
 name: build
-description: Build Screon (iOS app) and Screon Helper (Mac app) in Debug or Release. Release covers the TestFlight upload for the app and the signed, notarized .dmg plus install into /Applications for the helper. Use when asked to build, archive, upload to TestFlight, or install the helper.
+description: Build Screon (iOS app) and Screon for Mac (Mac app) in Debug or Release. Release covers the TestFlight upload for the app and the signed, notarized .dmg plus install into /Applications for the helper. Use when asked to build, archive, upload to TestFlight, or install the helper.
 ---
 
 # Build
@@ -79,25 +79,26 @@ xcodebuild -project Helper/ScreonHelper.xcodeproj -scheme ScreonHelper -configur
 ```
 3. Notarize and staple the app, then build, sign, notarize and staple the disk image:
 ```bash
-mkdir -p $R && ditto $SCR/ScreonHelper-$V.xcarchive/Products/Applications/ScreonHelper.app $R/ScreonHelper.app
-ditto -c -k --keepParent $R/ScreonHelper.app $R/ScreonHelper.zip
+mkdir -p $R && ditto $SCR/ScreonHelper-$V.xcarchive/Products/Applications/Screon.app $R/Screon.app
+ditto -c -k --keepParent $R/Screon.app $R/ScreonHelper.zip
 xcrun notarytool submit $R/ScreonHelper.zip --keychain-profile "$NOTARY_PROFILE" --wait   # status: Accepted
-xcrun stapler staple $R/ScreonHelper.app
-SIGN_IDENTITY="$SIGN_IDENTITY" scripts/make-helper-dmg.sh $R/ScreonHelper.app $R/ScreonHelper-<marketing>.dmg
+xcrun stapler staple $R/Screon.app
+SIGN_IDENTITY="$SIGN_IDENTITY" scripts/make-helper-dmg.sh $R/Screon.app $R/ScreonHelper-<marketing>.dmg
 xcrun notarytool submit $R/ScreonHelper-<marketing>.dmg --keychain-profile "$NOTARY_PROFILE" --wait
 xcrun stapler staple $R/ScreonHelper-<marketing>.dmg
-spctl -a -vv $R/ScreonHelper.app                                                        # source=Notarized Developer ID
+spctl -a -vv $R/Screon.app                                                        # source=Notarized Developer ID
 spctl -a -t open --context context:primary-signature -vv $R/ScreonHelper-<marketing>.dmg
 ```
 4. Install (only when asked). Quit the running helper first, replace, relaunch, and watch that it stays up with no new crash report:
 ```bash
-osascript -e 'tell application id "com.ledinhcuong.screon.helper" to quit'; sleep 2; pkill -x ScreonHelper
+osascript -e 'tell application id "com.ledinhcuong.screon.helper" to quit'; sleep 2; pkill -x Screon; pkill -x ScreonHelper
 MNT=$(hdiutil attach -nobrowse -readonly $R/ScreonHelper-<marketing>.dmg | tail -1 | awk -F'\t' '{print $NF}')
-rm -rf /Applications/ScreonHelper.app && ditto "$MNT/ScreonHelper.app" /Applications/ScreonHelper.app; hdiutil detach -quiet "$MNT"
-open /Applications/ScreonHelper.app; sleep 30; pgrep -x ScreonHelper
-ls ~/Library/Logs/DiagnosticReports | grep -c ScreonHelper      # compare with the count before
+rm -rf /Applications/Screon.app "/Applications/ScreonHelper.app" "/Applications/Screon Link.app" &&   # the last two are what this app replaced
+   ditto "$MNT/Screon.app" /Applications/Screon.app; hdiutil detach -quiet "$MNT"
+open /Applications/Screon.app; sleep 30; pgrep -x Screon
+ls ~/Library/Logs/DiagnosticReports | grep -c "Screon-"       # compare with the count before
 ```
-   Delete the unpacked `ScreonHelper.app` copies in `$SCR` afterwards: a second copy with the same bundle id confuses Launch
+   Delete the unpacked `Screon.app` copies in `$SCR` afterwards: a second copy with the same bundle id confuses Launch
    Services and Spotlight (`lsregister -u <path>` removes a stale registration).
 5. Signing the update manifest, the GitHub Release and the tag are separate steps in the `release` skill, only on request.
 

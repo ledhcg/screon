@@ -1,11 +1,10 @@
 import XCTest
 
-/// App Mode pairing through the real UI, run on a physical iPad against a Screon Helper on a real Mac (only when the maintainer
+/// App Mode pairing through the real UI, run on a physical iPad against Screon on a real Mac (only when the maintainer
 /// asks; never in CI). Skipped unless the environment names what to test:
 ///
 /// - `SCREON_DEVICE_COMPUTER`: the saved computer's name in the list (its row identifier is `computer.<name>`).
-/// - `SCREON_DEVICE_PAIR_LINK`: the link from the helper's "Copy Link" button, for "Paste link".
-/// - `SCREON_DEVICE_PAIR_HOST` and `SCREON_DEVICE_PAIR_PORT`: the address the helper shows, for "Pair with code". The person at
+/// - `SCREON_DEVICE_PAIR_HOST` and `SCREON_DEVICE_PAIR_PORT`: the address the helper shows, for "Pair without the camera". The person at
 ///   the Mac compares the digits and approves there; the test answers "The codes match" on the iPad.
 ///
 /// Pass them with `TEST_RUNNER_` prefixes to `xcodebuild test`.
@@ -34,8 +33,8 @@ final class DevicePairingUITests: XCTestCase {
         add(shot)
     }
 
-    /// Opens "Set up App Mode" (or "Pair App Mode again…") from the computer's context menu and picks a method.
-    private func openPairing(method: String) {
+    /// Opens "Set up App Mode" (or "Pair App Mode again…") from the computer's context menu and leaves the camera.
+    private func openPairing() {
         app.launch()
         let row = element("computer.\(computer)")
         XCTAssertTrue(row.waitForExistence(timeout: 20), "no row for \(computer). Tree:\n\(app.debugDescription)")
@@ -46,9 +45,9 @@ final class DevicePairingUITests: XCTestCase {
             XCTAssertTrue(setUp.waitForExistence(timeout: 5), "no App Mode pairing item in the menu")
             setUp.tap()
         }
-        let picker = element("pairing-method")
-        XCTAssertTrue(picker.waitForExistence(timeout: 10), "pairing sheet did not open")
-        picker.buttons[method].firstMatch.tap()
+        let other = element("pairing-without-camera")
+        XCTAssertTrue(other.waitForExistence(timeout: 10), "pairing sheet did not open")
+        other.tap()
     }
 
     /// The sheet closes when pairing succeeded; an error row means it failed.
@@ -60,7 +59,7 @@ final class DevicePairingUITests: XCTestCase {
                 XCTFail("pairing failed: \(element("pairing-error").label)")
                 return
             }
-            if !element("pairing-method").exists && !element("pairing-working").exists && !element("pairing-code").exists {
+            if !element("pairing-host").exists && !element("pairing-working").exists && !element("pairing-code").exists {
                 attachScreenshot("paired")
                 return
             }
@@ -70,26 +69,12 @@ final class DevicePairingUITests: XCTestCase {
         XCTFail("pairing did not finish in \(Int(timeout)) s")
     }
 
-    func testPairWithPastedLink() throws {
-        guard let link = ProcessInfo.processInfo.environment["SCREON_DEVICE_PAIR_LINK"], !link.isEmpty else {
-            throw XCTSkip("SCREON_DEVICE_PAIR_LINK not set")
-        }
-        openPairing(method: "Paste link")
-        let field = element("pairing-link")
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        field.typeText(link)
-        attachScreenshot("link entered")
-        app.buttons["Pair"].firstMatch.tap()
-        expectPaired(timeout: 90)
-    }
-
     func testPairWithCode() throws {
         let environment = ProcessInfo.processInfo.environment
         guard let host = environment["SCREON_DEVICE_PAIR_HOST"], let port = environment["SCREON_DEVICE_PAIR_PORT"] else {
             throw XCTSkip("SCREON_DEVICE_PAIR_HOST / SCREON_DEVICE_PAIR_PORT not set")
         }
-        openPairing(method: "Pair with code")
+        openPairing()
         let hostField = element("pairing-host")
         XCTAssertTrue(hostField.waitForExistence(timeout: 5))
         hostField.tap()

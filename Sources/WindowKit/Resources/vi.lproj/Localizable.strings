@@ -14,15 +14,15 @@
 "Reopen the app, or choose another window from the launcher." = "Hãy mở lại ứng dụng, hoặc chọn một cửa sổ khác từ trình khởi chạy.";
 "The Mac is locked" = "Máy Mac đang bị khóa";
 "Windows cannot be shown while the screen is locked. Unlock the Mac from its desktop." = "Không thể hiển thị cửa sổ khi màn hình bị khóa. Hãy mở khóa máy Mac từ màn hình nền của nó.";
-"Screon Helper needs permission on the Mac" = "Screon Helper cần được cấp quyền trên máy Mac";
-"Allow Screon Helper to record the screen in System Settings, Privacy & Security." = "Hãy cho phép Screon Helper ghi màn hình trong Cài đặt hệ thống, Quyền riêng tư & Bảo mật.";
-"Allow Screon Helper to control the computer in System Settings, Privacy & Security, Accessibility." = "Hãy cho phép Screon Helper điều khiển máy tính trong Cài đặt hệ thống, Quyền riêng tư & Bảo mật, Trợ năng.";
-"Allow Screon Helper in System Settings, Privacy & Security, Input Monitoring." = "Hãy cho phép Screon Helper trong Cài đặt hệ thống, Quyền riêng tư & Bảo mật, Giám sát đầu vào.";
-"Allow Screon Helper in System Settings, Privacy & Security, Automation." = "Hãy cho phép Screon Helper trong Cài đặt hệ thống, Quyền riêng tư & Bảo mật, Tự động hóa.";
-"Allow Screon Helper to use the local network in System Settings, Privacy & Security." = "Hãy cho phép Screon Helper dùng mạng cục bộ trong Cài đặt hệ thống, Quyền riêng tư & Bảo mật.";
-"Screon and Screon Helper cannot talk to each other" = "Screon và Screon Helper không thể giao tiếp với nhau";
+"Screon needs permission on the Mac" = "Screon cần được cấp quyền trên máy Mac";
+"On the Mac, allow Screon to record the screen in System Settings, Privacy & Security." = "Trên máy Mac, hãy cho phép Screon ghi màn hình trong Cài đặt hệ thống, Quyền riêng tư & Bảo mật.";
+"On the Mac, allow Screon to control the computer in System Settings, Privacy & Security, Accessibility." = "Trên máy Mac, hãy cho phép Screon điều khiển máy tính trong Cài đặt hệ thống, Quyền riêng tư & Bảo mật, Trợ năng.";
+"On the Mac, allow Screon in System Settings, Privacy & Security, Input Monitoring." = "Trên máy Mac, hãy cho phép Screon trong Cài đặt hệ thống, Quyền riêng tư & Bảo mật, Giám sát đầu vào.";
+"On the Mac, allow Screon in System Settings, Privacy & Security, Automation." = "Trên máy Mac, hãy cho phép Screon trong Cài đặt hệ thống, Quyền riêng tư & Bảo mật, Tự động hóa.";
+"On the Mac, allow Screon to use the local network in System Settings, Privacy & Security." = "Trên máy Mac, hãy cho phép Screon dùng mạng cục bộ trong Cài đặt hệ thống, Quyền riêng tư & Bảo mật.";
+"Screon here and on the Mac cannot talk to each other" = "Screon ở đây và trên máy Mac không nói chuyện được với nhau";
 "Update Screon on this device." = "Hãy cập nhật Screon trên thiết bị này.";
-"Update Screon Helper on the Mac." = "Hãy cập nhật Screon Helper trên máy Mac.";
+"Update Screon on the Mac." = "Hãy cập nhật Screon trên máy Mac.";
 "This device is no longer paired" = "Thiết bị này không còn được ghép nối";
 "The Mac removed this device. Pair it again to continue." = "Máy Mac đã gỡ thiết bị này. Hãy ghép nối lại để tiếp tục.";
 "This is not the Mac you paired with" = "Đây không phải máy Mac bạn đã ghép nối";
@@ -36,7 +36,7 @@
 "Typing is blocked by a password field on the Mac" = "Việc gõ phím bị chặn bởi một ô mật khẩu trên máy Mac";
 "The Mac can no longer find this window." = "Máy Mac không còn tìm thấy cửa sổ này.";
 "The Mac is already streaming as many windows as it allows." = "Máy Mac đang truyền số cửa sổ tối đa cho phép.";
-"Screon Helper needs permission to record the screen." = "Screon Helper cần quyền ghi màn hình.";
+"Screon on the Mac needs permission to record the screen." = "Screon trên máy Mac cần quyền ghi màn hình.";
 "The Mac could not start streaming this window. Trying again may help." = "Máy Mac không thể bắt đầu truyền cửa sổ này. Thử lại có thể giúp ích.";
 
 /* Launcher sections */

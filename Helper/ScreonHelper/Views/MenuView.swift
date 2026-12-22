@@ -1,262 +1,131 @@
 import AppKit
-import HelperCore
-import LinkTransport
 import SwiftUI
 
+/// What the menu bar icon opens: is everything well, who is connected, and the way to everything else. Settings live in the main window.
 struct MenuView: View {
-    @Bindable var model: HelperModel
+    let model: HelperModel
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            header
-            issues
-            sessions
-            pairedDevices
-            actions
+        VStack(alignment: .leading, spacing: 0) {
+            header.padding(14)
             Divider()
-            settings
+            content.padding(14)
             Divider()
-            updateRow
-            footer
+            VStack(spacing: 1) {
+                MenuRow("Open Screon", systemImage: "macwindow", shortcut: "o") { leave { model.showMain() } }
+                MenuRow("Settings…", systemImage: "gearshape", shortcut: ",") { leave { model.showMain(.settings) } }
+                MenuRow("Quit Screon", systemImage: "power", shortcut: "q") { NSApp.terminate(nil) }
+            }
+            .padding(6)
         }
-        .padding(14)
-        .frame(width: 340)
+        .frame(width: 320)
+        .onAppear { model.uiVisible(true, key: "menu") }
+        .onDisappear { model.uiVisible(false, key: "menu") }
     }
 
-    // MARK: Status
+    private func leave(_ action: () -> Void) {
+        dismiss()
+        action()
+    }
 
     private var header: some View {
         HStack(spacing: 10) {
-            Image(systemName: model.menuBarSymbol)
-                .font(.title2)
-                .foregroundStyle(model.status.issues.isEmpty && model.startError == nil ? Color.accentColor : .orange)
-                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Screon Helper").font(.headline)
-                statusLine.font(.caption).foregroundStyle(.secondary)
+                Text("Screon").font(.headline)
+                HStack(spacing: 6) {
+                    StatusDot(level: model.summary.level)
+                    Text(model.summary.text).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                }
             }
             Spacer()
-        }
-    }
-
-    @ViewBuilder private var statusLine: some View {
-        if model.startError != nil {
-            Text("Not running")
-        } else {
-            switch model.status.phase {
-            case .stopped: Text("Stopped")
-            case .starting: Text("Starting…")
-            case .failed: Text("Not running")
-            case .running:
-                if let port = model.status.listeningPort {
-                    Text("Listening on port \(Int(port))")
-                } else {
-                    Text("Listening")
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private var issues: some View {
-        let list = model.status.issues
-        if model.startError != nil || !list.isEmpty || !model.permissions.allGranted {
-            VStack(alignment: .leading, spacing: 6) {
-                if model.startError != nil {
-                    Label("Screon Helper could not start listening for iPads.", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Button("Try Again") { Task { await model.restartService() } }
-                }
-                ForEach(Array(list.enumerated()), id: \.offset) { _, issue in
-                    if case .failed = issue { EmptyView() } else {
-                        Label(issue.message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    }
-                }
-                if !model.permissions.allGranted {
-                    Button("Set Up Permissions…") { model.showOnboarding() }
-                }
-            }
-            .font(.callout)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        if model.restartPending {
-            Label("Some changes apply after the iPad disconnects.", systemImage: "clock")
-                .font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    // MARK: Sessions
-
-    @ViewBuilder private var sessions: some View {
-        if !model.status.sessions.isEmpty {
-            section("Connected iPads") {
-                ForEach(model.status.sessions) { session in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(session.deviceName).lineLimit(1)
-                            HStack(spacing: 4) {
-                                Text("since")
-                                Text(session.connectedAt, style: .time)
-                                Text("·")
-                                Text("\(session.subscribedWindows) windows")
-                            }
-                            .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("Disconnect") { model.disconnect(sessionID: session.id) }
-                            .controlSize(.small)
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: Paired devices
-
-    @ViewBuilder private var pairedDevices: some View {
-        section("Paired iPads") {
-            if model.pairedDevices.isEmpty {
-                Text("No iPad is paired yet.").font(.callout).foregroundStyle(.secondary)
-            }
-            ForEach(model.pairedDevices, id: \.spkiHash) { device in
-                PairedDeviceRow(model: model, device: device)
-            }
-        }
-    }
-
-    // MARK: Actions
-
-    private var actions: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Button("Pair New iPad…") { model.beginQRPairing() }
-                    .disabled(!model.status.isRunning)
-                Button("Pair Without Camera…") { model.beginSASPairing() }
-                    .disabled(!model.status.isRunning)
-            }
-            HStack {
-                Button("Disconnect All") { model.disconnectAll() }
-                    .disabled(model.status.sessions.isEmpty)
-                Button("Restore Windows") { model.restoreWindows() }
-                    .disabled(!model.status.isRunning)
-            }
-        }
-        .controlSize(.small)
-    }
-
-    // MARK: Settings
-
-    private var settings: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle("Ask before each session", isOn: $model.askBeforeEachSession)
-            Toggle("Use a virtual display for windows", isOn: $model.useVirtualStage)
-            Toggle("Stream app audio", isOn: $model.audioEnabled)
-            Toggle("Open at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
-            if model.loginItemStatus == .requiresApproval {
-                HStack {
-                    Text("Approve Screon Helper in Login Items.").font(.caption).foregroundStyle(.secondary)
-                    Button("Open Settings") { model.openLoginItemsSettings() }.controlSize(.small)
-                }
-            } else if model.loginItemError {
-                Text("Could not change the login item.").font(.caption).foregroundStyle(.orange)
-            }
-            Toggle("Check for updates automatically", isOn: $model.checkUpdatesAutomatically)
-        }
-        .toggleStyle(.checkbox)
-        .font(.callout)
-    }
-
-    // MARK: Updates
-
-    @ViewBuilder private var updateRow: some View {
-        HStack {
-            switch model.update {
-            case .idle: EmptyView()
-            case .checking: Text("Checking for updates…").foregroundStyle(.secondary)
-            case .upToDate: Text("Screon Helper is up to date.").foregroundStyle(.secondary)
-            case .available(let version, let url):
-                Label("Update available: \(version)", systemImage: "arrow.down.circle.fill").foregroundStyle(Color.accentColor)
-                Link("View Release", destination: url)
-            case .needsNewerMacOS(let version):
-                Text("Version \(version) needs a newer macOS.").foregroundStyle(.secondary)
-            case .notConfigured: Text("Update checks are not set up in this build.").foregroundStyle(.secondary)
-            case .failed: Text("Could not check for updates.").foregroundStyle(.orange)
-            }
-            Spacer()
-            Button("Check Now") { Task { await model.checkForUpdates() } }
+            Button { leave { model.beginPairing() } } label: { Label("Pair", systemImage: "plus") }
+                .buttonStyle(.borderedProminent)
                 .controlSize(.small)
-                .disabled(model.update == .checking)
-        }
-        .font(.caption)
-    }
-
-    private var footer: some View {
-        HStack {
-            Text("Version \(model.versionString)").font(.caption).foregroundStyle(.secondary)
-            Spacer()
-            Button("Set Up…") { model.showOnboarding() }.controlSize(.small)
-            Button("About") {
-                NSApp.activate()
-                NSApp.orderFrontStandardAboutPanel(nil)
-            }.controlSize(.small)
-            Button("Quit") { NSApp.terminate(nil) }
-                .controlSize(.small)
-                .keyboardShortcut("q")
+                .keyboardShortcut("n")
+                .help("Pair a Device")
         }
     }
 
-    private func section<Content: View>(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.subheadline.weight(.semibold))
-            content()
+    /// Says what is wrong, most limiting first.
+    private var attention: LocalizedStringKey {
+        if model.startError != nil || !model.link.isListening { return "Screon could not start completely." }
+        if !model.permissions.allGranted { return "App Mode needs permissions." }
+        if model.link.screenSharing == .off { return "Screen Sharing is off." }
+        return "Something needs your attention"
+    }
+
+    @ViewBuilder private var content: some View {
+        let connected = model.devices.filter(\.isConnected)
+        VStack(alignment: .leading, spacing: 10) {
+            if model.needsAttention {
+                Button { leave { model.showMain(model.permissions.allGranted ? .overview : .permissions) } } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+                        Text(attention).multilineTextAlignment(.leading)
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary).accessibilityHidden(true)
+                    }
+                    .font(.callout)
+                    .padding(8)
+                    .background(.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            if connected.isEmpty {
+                Text(model.devices.isEmpty ? "No device is paired yet." : "No device is connected.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(connected) { device in
+                HStack(spacing: 8) {
+                    Image(systemName: device.symbol).foregroundStyle(.green).accessibilityHidden(true)
+                    Text(device.displayName).lineLimit(1)
+                    Spacer()
+                    Button("Disconnect") { model.disconnect(device) }.controlSize(.small)
+                }
+            }
+            if connected.count > 1 {
+                Button("Disconnect All") { model.disconnectAll() }.controlSize(.small)
+            }
         }
     }
 }
 
-private struct PairedDeviceRow: View {
-    let model: HelperModel
-    let device: PairedDevice
-    @State private var editing = false
-    @State private var draft = ""
-    @State private var confirmingRevoke = false
+/// A full-width row that lights up under the pointer, like a menu item.
+private struct MenuRow: View {
+    let title: LocalizedStringKey
+    let systemImage: String
+    let shortcut: Character
+    let action: () -> Void
+    @State private var hovering = false
+    @FocusState private var focused: Bool
 
-    var body: some View {
-        HStack {
-            if editing {
-                TextField("Name", text: $draft)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit(commit)
-                Button("Save", action: commit).controlSize(.small)
-                Button("Cancel") { editing = false }.controlSize(.small)
-            } else if confirmingRevoke {
-                Text("Revoke “\(device.name)”?").lineLimit(1)
-                Spacer()
-                Button("Revoke", role: .destructive) {
-                    confirmingRevoke = false
-                    model.revoke(device)
-                }.controlSize(.small)
-                Button("Cancel") { confirmingRevoke = false }.controlSize(.small)
-            } else {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(device.name).lineLimit(1)
-                    Text("Paired \(device.pairedAt, style: .date)").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button {
-                    draft = device.name
-                    editing = true
-                } label: {
-                    Image(systemName: "pencil")
-                }
-                .help("Rename")
-                .accessibilityLabel(Text("Rename"))
-                .controlSize(.small)
-                Button("Revoke…") { confirmingRevoke = true }.controlSize(.small)
-            }
-        }
+    init(_ title: LocalizedStringKey, systemImage: String, shortcut: Character, action: @escaping () -> Void) {
+        self.title = title
+        self.systemImage = systemImage
+        self.shortcut = shortcut
+        self.action = action
     }
 
-    private func commit() {
-        model.rename(device, to: draft)
-        editing = false
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: systemImage).frame(width: 18).foregroundStyle(.secondary).accessibilityHidden(true)
+                Text(title)
+                Spacer()
+                Text(verbatim: "⌘\(shortcut.uppercased())").foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .background(
+                hovering || focused ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focused($focused)
+        .keyboardShortcut(KeyEquivalent(shortcut))
+        .onHover { hovering = $0 }
     }
 }

@@ -1,36 +1,18 @@
 /* Vietnamese translation. The key is the exact English source string. */
 
 /* Menu: status */
-"Screon Helper" = "Screon Helper";
 "Not running" = "Không chạy";
-"Stopped" = "Đã dừng";
 "Starting…" = "Đang khởi động…";
-"Listening on port %lld" = "Đang lắng nghe ở cổng %lld";
-"Listening" = "Đang lắng nghe";
-"Screon Helper could not start listening for iPads." = "Screon Helper không thể bắt đầu lắng nghe các iPad.";
 "Try Again" = "Thử lại";
-"Set Up Permissions…" = "Thiết lập quyền…";
-"Some changes apply after the iPad disconnects." = "Một số thay đổi sẽ áp dụng sau khi iPad ngắt kết nối.";
 
 /* Menu: sessions and devices */
-"Connected iPads" = "iPad đang kết nối";
-"since" = "từ";
-"%lld windows" = "%lld cửa sổ";
 "Disconnect" = "Ngắt kết nối";
-"Paired iPads" = "iPad đã ghép đôi";
-"No iPad is paired yet." = "Chưa có iPad nào được ghép đôi.";
 "Name" = "Tên";
 "Save" = "Lưu";
 "Cancel" = "Hủy";
-"Revoke “%@”?" = "Thu hồi “%@”?";
-"Revoke" = "Thu hồi";
-"Revoke…" = "Thu hồi…";
-"Rename" = "Đổi tên";
 "Paired %@" = "Ghép đôi %@";
 
 /* Menu: actions */
-"Pair New iPad…" = "Ghép đôi iPad mới…";
-"Pair Without Camera…" = "Ghép đôi không cần camera…";
 "Disconnect All" = "Ngắt kết nối tất cả";
 "Restore Windows" = "Khôi phục cửa sổ";
 
@@ -39,28 +21,19 @@
 "Use a virtual display for windows" = "Dùng màn hình ảo cho các cửa sổ";
 "Stream app audio" = "Phát âm thanh của ứng dụng";
 "Open at login" = "Mở khi đăng nhập";
-"Approve Screon Helper in Login Items." = "Hãy cho phép Screon Helper trong Mục đăng nhập.";
 "Open Settings" = "Mở Cài đặt";
 "Could not change the login item." = "Không thể thay đổi mục đăng nhập.";
 "Check for updates automatically" = "Tự động kiểm tra cập nhật";
 
 /* Menu: updates and footer */
 "Checking for updates…" = "Đang kiểm tra cập nhật…";
-"Screon Helper is up to date." = "Screon Helper đã là bản mới nhất.";
-"Update available: %@" = "Có bản cập nhật: %@";
-"View Release" = "Xem bản phát hành";
 "Version %@ needs a newer macOS." = "Phiên bản %@ cần macOS mới hơn.";
 "Update checks are not set up in this build." = "Bản dựng này chưa thiết lập kiểm tra cập nhật.";
 "Could not check for updates." = "Không thể kiểm tra cập nhật.";
 "Check Now" = "Kiểm tra ngay";
 "Version %@" = "Phiên bản %@";
-"Set Up…" = "Thiết lập…";
-"About" = "Giới thiệu";
-"Quit" = "Thoát";
 
 /* Approval window */
-"Do these digits match the iPad?" = "Các chữ số này có khớp với iPad không?";
-"Approving lets this iPad see and control windows on this Mac. You will be asked to confirm with Touch ID or your password." = "Việc chấp thuận cho phép iPad này xem và điều khiển các cửa sổ trên máy Mac này. Bạn sẽ được yêu cầu xác nhận bằng Touch ID hoặc mật khẩu.";
 "Denied automatically in %lld s" = "Tự động từ chối sau %lld giây";
 "Deny" = "Từ chối";
 "Approve…" = "Chấp thuận…";
@@ -71,49 +44,116 @@
 "let “%@” control this Mac" = "cho phép “%@” điều khiển máy Mac này";
 
 /* Pairing window */
-"Pair a New iPad" = "Ghép đôi iPad mới";
-"Scan this code with Screon on your iPad." = "Hãy quét mã này bằng Screon trên iPad của bạn.";
-"Pairing code" = "Mã ghép đôi";
-"The code works once. Your Mac will ask you to confirm with Touch ID or your password." = "Mã chỉ dùng được một lần. Máy Mac sẽ yêu cầu bạn xác nhận bằng Touch ID hoặc mật khẩu.";
-"On your iPad, choose Pair Without Camera." = "Trên iPad, hãy chọn Ghép đôi không cần camera.";
-"iPad paired." = "Đã ghép đôi iPad.";
-"Paired with “%@”." = "Đã ghép đôi với “%@”.";
-"The pairing code expired." = "Mã ghép đôi đã hết hạn.";
-"New Code" = "Mã mới";
-"Pair Without Camera" = "Ghép đôi không cần camera";
 "Close" = "Đóng";
 "Expires in %lld:%@" = "Hết hạn sau %lld:%@";
 
 /* Setup window */
-"Set Up Screon Helper" = "Thiết lập Screon Helper";
-"Screon Helper streams your Mac's windows to your iPad. macOS needs your permission for each part." = "Screon Helper truyền các cửa sổ trên máy Mac của bạn sang iPad. macOS cần bạn cho phép từng phần.";
 "Accessibility" = "Trợ năng";
-"Lets the helper find windows and move the pointer and keys you send from the iPad." = "Cho phép trình hỗ trợ tìm cửa sổ và thực hiện thao tác con trỏ, phím bạn gửi từ iPad.";
 "Control input" = "Điều khiển nhập liệu";
-"Lets the helper post mouse and keyboard events. It is granted together with Accessibility on most Macs." = "Cho phép trình hỗ trợ gửi sự kiện chuột và bàn phím. Trên hầu hết máy Mac, quyền này được cấp cùng với Trợ năng.";
 "Screen Recording" = "Ghi màn hình";
-"Lets the helper capture window contents. Newer versions of macOS may list this as Remote Desktop instead; macOS gives apps no way to check that one, so if windows stay black after you allow it, check both lists." = "Cho phép trình hỗ trợ ghi lại nội dung cửa sổ. Các phiên bản macOS mới hơn có thể liệt kê quyền này là Màn hình từ xa; macOS không cho ứng dụng cách kiểm tra quyền đó, nên nếu cửa sổ vẫn đen sau khi bạn cho phép, hãy kiểm tra cả hai danh sách.";
 "Local Network" = "Mạng cục bộ";
-"The helper is listening. macOS has no way to check this permission: if your iPad cannot find this Mac, make sure Screon Helper is allowed here." = "Trình hỗ trợ đang lắng nghe. macOS không có cách kiểm tra quyền này: nếu iPad không tìm thấy máy Mac, hãy đảm bảo Screon Helper được cho phép ở đây.";
-"macOS asks for this when the helper starts listening. It has no way to check this permission." = "macOS sẽ hỏi quyền này khi trình hỗ trợ bắt đầu lắng nghe. Không có cách nào để kiểm tra quyền này.";
-"Some permissions only take effect after the helper restarts." = "Một số quyền chỉ có hiệu lực sau khi trình hỗ trợ khởi động lại.";
-"Restart Helper" = "Khởi động lại trình hỗ trợ";
 "Done" = "Xong";
 "Allow…" = "Cho phép…";
-"Open System Settings" = "Mở Cài đặt Hệ thống";
 "Allowed" = "Đã cho phép";
-"Not allowed yet" = "Chưa được cho phép";
 
 /* Pairing window: copy link and address */
-"Copy Link" = "Sao chép liên kết";
-"For an iPad that cannot scan: paste the link in Screon, Set up App Mode, Paste link." = "Cho iPad không quét được mã: dán liên kết trong Screon, Thiết lập App Mode, Dán liên kết.";
-"Enter this address and port on the iPad. Six digits will then appear here and on the iPad. Confirm that they match." = "Nhập địa chỉ và cổng này trên iPad. Sau đó sáu chữ số sẽ hiện ở đây và trên iPad. Hãy xác nhận chúng trùng nhau.";
 "Address" = "Địa chỉ";
 "Port" = "Cổng";
 
-"Hold your iPhone or iPad up to the Mac" = "Hãy đưa iPhone hoặc iPad của bạn lại gần Mac";
-"Open Screon, then align this code with the viewfinder." = "Mở Screon, rồi căn mã này vào khung ngắm.";
-
-"Show Animated Code" = "Hiện mã động";
-"Show Standard QR Code" = "Hiện mã QR chuẩn";
-"The standard QR code can be read by any camera app. The animated code is read by Screon." = "Mã QR chuẩn đọc được bằng mọi ứng dụng camera. Mã động chỉ Screon đọc được.";
+/* The merged app */
+"A device is using this Mac" = "Một thiết bị đang dùng máy Mac này";
+"Address (VPN)" = "Địa chỉ (VPN)";
+"App Mode" = "App Mode";
+"App Mode is ready on this device." = "App Mode đã sẵn sàng trên thiết bị này.";
+"Approve %@" = "Chấp thuận %@";
+"Approve Screon in Login Items." = "Hãy cho phép Screon trong Mục đăng nhập.";
+"Approve this device" = "Chấp thuận thiết bị này";
+"Approving lets this device see and control windows on this Mac. You will be asked to confirm with Touch ID or your password." = "Việc chấp thuận cho phép thiết bị này xem và điều khiển các cửa sổ trên máy Mac này. Bạn sẽ được yêu cầu xác nhận bằng Touch ID hoặc mật khẩu.";
+"Captures the windows you open. If they stay black after you allow it, also check Remote Desktop in the same list." = "Ghi lại các cửa sổ bạn mở. Nếu chúng vẫn đen sau khi bạn cho phép, hãy kiểm tra cả mục Remote Desktop trong cùng danh sách.";
+"Check that Screon may use the local network, then try again." = "Hãy kiểm tra Screon được phép dùng mạng cục bộ, rồi thử lại.";
+"Connected" = "Đang kết nối";
+"Connected now" = "Đang kết nối";
+"Connecting…" = "Đang kết nối…";
+"Devices" = "Thiết bị";
+"Do these digits match the device?" = "Các chữ số này có khớp với thiết bị không?";
+"Everything it sends travels encrypted. Screen Sharing will still ask for your Mac account password." = "Mọi thứ thiết bị gửi đều được mã hoá. Chia sẻ màn hình vẫn sẽ hỏi mật khẩu tài khoản Mac của bạn.";
+"Finds windows and moves the pointer and keys you send from your device." = "Tìm cửa sổ và thực hiện thao tác con trỏ, phím bạn gửi từ thiết bị.";
+"General" = "Chung";
+"In Screon on your device, tap Scan an Orb and fit the orb into the circle." = "Trong Screon trên thiết bị, chạm Quét quả cầu rồi đưa quả cầu vào vừa vòng tròn.";
+"It wants to open this Mac's apps. Answer the question on this screen." = "Thiết bị muốn mở ứng dụng của máy Mac này. Hãy trả lời câu hỏi trên màn hình.";
+"Its session ends at once. It has to scan a new orb before it can reach this Mac again." = "Phiên của thiết bị kết thúc ngay. Thiết bị phải quét một quả cầu mới thì mới tới được máy Mac này lần nữa.";
+"Keep the device nearby for a moment." = "Giữ thiết bị ở gần trong giây lát.";
+"Needs permissions before it can show windows." = "Cần được cấp quyền thì mới hiện được cửa sổ.";
+"No camera?" = "Không có camera?";
+"No device is connected." = "Không có thiết bị nào đang kết nối.";
+"No device is paired yet." = "Chưa có thiết bị nào được ghép đôi.";
+"No paired devices" = "Chưa có thiết bị ghép đôi";
+"Not running." = "Không chạy.";
+"Nothing was paired" = "Chưa ghép đôi thiết bị nào";
+"On your iPhone or iPad, choose Set up App Mode, then Pair without the camera, and enter this address. Both screens then show six digits to compare." = "Trên iPhone hoặc iPad, chọn Thiết lập App Mode, chọn Ghép đôi không dùng camera, rồi nhập địa chỉ này. Sau đó cả hai màn hình hiện sáu chữ số để so sánh.";
+"Open Screon" = "Mở Screon";
+"Open Screon on your iPhone or iPad and scan the orb this Mac shows." = "Mở Screon trên iPhone hoặc iPad rồi quét quả cầu máy Mac này hiện ra.";
+"Open Sharing Settings" = "Mở cài đặt Chia sẻ";
+"Opens single apps and windows on your device." = "Mở từng ứng dụng và cửa sổ trên thiết bị của bạn.";
+"Options for %@" = "Tuỳ chọn cho %@";
+"Overview" = "Tổng quan";
+"Pair" = "Ghép đôi";
+"Pair Another" = "Ghép thiết bị khác";
+"Pair a Device" = "Ghép đôi thiết bị";
+"Pair a Device…" = "Ghép đôi thiết bị…";
+"Pair an iPhone or iPad by scanning an orb with Screon. It takes a few seconds." = "Ghép đôi iPhone hoặc iPad bằng cách quét quả cầu với Screon. Chỉ mất vài giây.";
+"Pair without a camera" = "Ghép đôi không cần camera";
+"Paired devices find this Mac by themselves on the same network." = "Thiết bị đã ghép đôi tự tìm thấy máy Mac này trên cùng một mạng.";
+"Paired with %@" = "Đã ghép đôi với %@";
+"Pairing" = "Ghép đôi";
+"Pairing could not start" = "Không thể bắt đầu ghép đôi";
+"Pairing finished." = "Đã ghép đôi xong.";
+"Permissions" = "Quyền";
+"Point your iPhone or iPad at the orb" = "Đưa iPhone hoặc iPad về phía quả cầu";
+"Posts mouse and keyboard events. Usually granted together with Accessibility." = "Gửi sự kiện chuột và bàn phím. Thường được cấp cùng với Trợ năng.";
+"Quit Screon" = "Thoát Screon";
+"Ready" = "Sẵn sàng";
+"Ready, with limits" = "Sẵn sàng, còn hạn chế";
+"Remove" = "Gỡ";
+"Remove “%@”?" = "Gỡ “%@”?";
+"Remove…" = "Gỡ…";
+"Removing a device ends its session at once. It has to scan a new orb to come back." = "Gỡ một thiết bị sẽ kết thúc ngay phiên của nó. Thiết bị phải quét quả cầu mới để quay lại.";
+"Rename…" = "Đổi tên…";
+"Restart Screon" = "Khởi động lại Screon";
+"Review…" = "Xem lại…";
+"Screen Sharing" = "Chia sẻ màn hình";
+"Screen Sharing is off, so there is no screen to show yet." = "Chia sẻ màn hình đang tắt nên chưa có màn hình để hiển thị.";
+"Screen Sharing through Screon needs none of these." = "Chia sẻ màn hình qua Screon không cần quyền nào ở trên.";
+"Screon" = "Screon";
+"Screon could not start listening on the local network." = "Screon không thể bắt đầu lắng nghe trên mạng cục bộ.";
+"Screon is up to date." = "Screon đã là bản mới nhất.";
+"Settings" = "Cài đặt";
+"Settings…" = "Cài đặt…";
+"Shows and controls the whole screen, through an encrypted tunnel." = "Hiển thị và điều khiển toàn bộ màn hình qua đường hầm mã hoá.";
+"Some changes apply after the device disconnects." = "Một số thay đổi sẽ áp dụng sau khi thiết bị ngắt kết nối.";
+"Some permissions only take effect after a restart." = "Một số quyền chỉ có hiệu lực sau khi khởi động lại.";
+"Something needs your attention" = "Có mục cần bạn chú ý";
+"Start again when the device is at hand." = "Hãy bắt đầu lại khi có sẵn thiết bị trong tay.";
+"The request was refused or ran out of time." = "Yêu cầu bị từ chối hoặc đã hết thời gian.";
+"This Mac" = "Máy Mac này";
+"Time ran out" = "Đã hết thời gian";
+"Turn On…" = "Bật…";
+"Undo" = "Hoàn tác";
+"Unnamed device" = "Thiết bị chưa đặt tên";
+"Updates" = "Cập nhật";
+"Use the Orb" = "Dùng quả cầu";
+"Version %@ is available" = "Đã có phiên bản %@";
+"Windows move off this Mac's screen while a device shows them." = "Cửa sổ rời khỏi màn hình máy Mac này khi thiết bị đang hiển thị chúng.";
+"Windows moved by App Mode" = "Cửa sổ do App Mode di chuyển";
+"macOS gives apps no way to check this one. If your device cannot find this Mac, make sure Screon is allowed here." = "macOS không cho ứng dụng kiểm tra quyền này. Nếu thiết bị không tìm thấy máy Mac, hãy chắc chắn Screon được phép ở đây.";
+"App Mode has to be running for this." = "App Mode phải đang chạy thì mới dùng được.";
+"App Mode needs permissions." = "App Mode cần được cấp quyền.";
+"Compare six digits instead of scanning" = "So sánh sáu chữ số thay vì quét";
+"Manage…" = "Quản lý…";
+"Off" = "Tắt";
+"On" = "Bật";
+"Paired devices: %lld" = "Thiết bị đã ghép đôi: %lld";
+"Screen Sharing is off." = "Chia sẻ màn hình đang tắt.";
+"Screon could not start completely." = "Screon chưa khởi động được hoàn toàn.";
+"This Mac has no network address yet. Connect it to a network." = "Máy Mac này chưa có địa chỉ mạng. Hãy kết nối máy vào một mạng.";
+"Turn it on to see and control the whole screen." = "Hãy bật để xem và điều khiển toàn bộ màn hình.";

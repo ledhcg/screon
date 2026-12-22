@@ -135,14 +135,14 @@ enum LinkPairing {
 
     // MARK: Pairing
 
-    /// Pairs by the content of the QR code (or the link pasted instead). Tries the host hints of the code in order. Returns when the
+    /// Pairs with the invitation the Mac sent after its orb was scanned. Tries the addresses in it in order. Returns when the
     /// person at the Mac has approved the pairing.
     ///
     /// - Parameter addressOverride: connect here instead of the addresses in the code (test hooks only).
     static func pair(
-        qrText: String, computerID: UUID, addressOverride: (host: String, port: UInt16?)? = nil
+        invitation: String, computerID: UUID, addressOverride: (host: String, port: UInt16?)? = nil
     ) async throws -> PairingOutcome {
-        var payload = try PairingQRPayload.parse(qrText.trimmingCharacters(in: .whitespacesAndNewlines))
+        var payload = try PairingQRPayload.parse(invitation.trimmingCharacters(in: .whitespacesAndNewlines))
         if let addressOverride {
             payload.hostHints = [addressOverride.host]
             if let port = addressOverride.port { payload.port = port }
@@ -203,10 +203,10 @@ enum LinkPairing {
             case .pairingDenied(.tooManyAttempts): return String(localized: "Too many attempts. Wait a moment and show a new code on the Mac.")
             case .pairingDenied: return String(localized: "The Mac did not accept the pairing.")
             case .sasRejected: return String(localized: "The codes did not match, so nothing was paired.")
-            case .versionMismatch: return String(localized: "Screon and Screon Helper need to be updated to work together.")
-            case .timeout: return String(localized: "The Mac did not answer. Check that Screon Helper is running and on the same network.")
+            case .versionMismatch: return String(localized: "Update Screon on this device and on the Mac so they work together.")
+            case .timeout: return String(localized: "The Mac did not answer. Check that Screon is running on it and that both are on the same network.")
             case .notAuthorized: return String(localized: "The Mac does not know this device yet. Pair it first.")
-            default: return String(localized: "Could not reach the Mac. Check that Screon Helper is running and on the same network.")
+            default: return String(localized: "Could not reach the Mac. Check that Screon is running on it and that both are on the same network.")
             }
         }
         return String(localized: "Pairing failed.")

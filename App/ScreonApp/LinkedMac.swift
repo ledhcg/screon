@@ -5,7 +5,7 @@ import OpticalLink
 import PairingKit
 import UIKit
 
-/// The app's side of Screon Link: this device's identity, and the encrypted route to a paired Mac.
+/// The app's side of the encrypted tunnel to a Mac: this device's identity, and the encrypted route to a paired Mac.
 enum LinkedMac {
     /// The name this device gives when it pairs. iOS only reveals a generic name ("iPhone", "iPad") without a special
     /// entitlement, which is all the Mac needs to label the entry.
@@ -24,9 +24,9 @@ enum LinkedMac {
     static func failureMessage(for error: Error) -> String? {
         switch error {
         case LinkError.notFound, LinkError.timedOut:
-            String(localized: "Couldn't find your Mac. Check that Screon Link is running on it and that both devices are on the same network.")
+            String(localized: "Couldn't find your Mac. Check that Screon is running on it and that both devices are on the same network.")
         case LinkError.rejected, PairingError.untrustedPeer, PairingError.fingerprintMismatch, PairingError.authenticationFailed:
-            String(localized: "The Mac no longer recognizes this device. Scan the orb in Screon Link again to pair.")
+            String(localized: "The Mac no longer recognizes this device. Scan the orb on your Mac again to pair.")
         case is LinkError, is PairingError, is DeviceIdentity.IdentityError:
             String(localized: "The secure connection to your Mac could not be set up. Try again.")
         default:

@@ -29,6 +29,8 @@ public final class HaloCameraScanner: NSObject, AVCaptureVideoDataOutputSampleBu
         var scanner = HaloScanner()
         var configured = false
         var finished = false
+        /// The aiming circle as two points in the camera's own 0...1 coordinates: its centre, and a point on its edge.
+        var aim: (centre: CGPoint, edge: CGPoint)?
         var focus = CGPoint(x: 0.5, y: 0.5)
         var missed = 0
     }
@@ -64,6 +66,7 @@ public final class HaloCameraScanner: NSObject, AVCaptureVideoDataOutputSampleBu
     /// Forgets collected frames, for scanning again after a failed pairing.
     public func reset() {
         state.withLock {
+            // `aim` stays: the circle on screen has not moved.
             $0.scanner.reset()
             $0.finished = false
             $0.missed = 0
@@ -103,7 +106,14 @@ public final class HaloCameraScanner: NSObject, AVCaptureVideoDataOutputSampleBu
         return true
     }
 
-    fileprivate func meter(at point: CGPoint) {
+    /// Tells the scanner where the circle on screen is in the picture. Until then nothing is read, because "inside the circle" has no meaning.
+    fileprivate func aim(centre: CGPoint, edge: CGPoint) {
+        guard centre.x.isFinite, centre.y.isFinite, edge.x.isFinite, edge.y.isFinite else { return }
+        state.withLock { $0.aim = (centre, edge) }
+        meter(at: centre)
+    }
+
+    private func meter(at point: CGPoint) {
         guard (0...1).contains(point.x), (0...1).contains(point.y) else { return }
         queue.async {
             let changed = self.state.withLock { state in
@@ -179,7 +189,11 @@ public final class HaloCameraScanner: NSObject, AVCaptureVideoDataOutputSampleBu
         // The image borrows the locked pixel buffer and never leaves this call, so it is safe inside the lock.
         let status: HaloScanner.Status? = state.withLockUnchecked { state in
             if state.finished { return nil }
-            let status = state.scanner.process(image)
+            guard let circle = state.aim else { return nil }
+            let size = SIMD2(Double(image.width), Double(image.height))
+            let centre = SIMD2(circle.centre.x, circle.centre.y) * size
+            let spoke = SIMD2(circle.edge.x, circle.edge.y) * size - centre
+            let status = state.scanner.process(image, aim: HaloAim(centre: centre, radius: (spoke * spoke).sum().squareRoot()))
             if status.message != nil { state.finished = true }
             return status
         }
@@ -203,11 +217,16 @@ import UIKit
 /// Live camera picture for the scanning screen.
 public struct HaloCameraPreview: UIViewRepresentable {
     private let scanner: HaloCameraScanner
-    private let reticle: CGPoint?
+    private let reticle: CGPoint
+    private let radius: CGFloat
 
-    public init(scanner: HaloCameraScanner, reticle: CGPoint? = nil) {
+    /// - Parameters:
+    ///   - reticle: centre of the aiming circle in this view's coordinates.
+    ///   - radius: its radius in points. An orb outside the circle is not read.
+    public init(scanner: HaloCameraScanner, reticle: CGPoint, radius: CGFloat) {
         self.scanner = scanner
         self.reticle = reticle
+        self.radius = radius
     }
 
     public func makeUIView(context: Context) -> PreviewView {
@@ -220,16 +239,36 @@ public struct HaloCameraPreview: UIViewRepresentable {
     public func updateUIView(_ view: PreviewView, context: Context) {
         view.scanner = scanner
         view.reticle = reticle
+        view.radius = radius
         view.setNeedsLayout()
     }
 
     public final class PreviewView: UIView {
         fileprivate weak var scanner: HaloCameraScanner?
-        fileprivate var reticle: CGPoint?
+        fileprivate var reticle = CGPoint.zero
+        fileprivate var radius: CGFloat = 0
+        private var startObserver: (any NSObjectProtocol)?
+
+        public override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let startObserver { NotificationCenter.default.removeObserver(startObserver) }
+            startObserver = nil
+            guard window != nil else { return }
+            // The mapping from screen to picture exists only once the session runs, which may be after the last layout.
+            startObserver = NotificationCenter.default.addObserver(
+                forName: AVCaptureSession.didStartRunningNotification, object: previewLayer.session, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.setNeedsLayout() }
+            }
+        }
+
         public override func layoutSubviews() {
             super.layoutSubviews()
-            guard !bounds.isEmpty, let reticle, previewLayer.connection != nil else { return }
-            scanner?.meter(at: previewLayer.captureDevicePointConverted(fromLayerPoint: reticle))
+            guard !bounds.isEmpty, radius > 0, previewLayer.connection != nil else { return }
+            scanner?.aim(
+                centre: previewLayer.captureDevicePointConverted(fromLayerPoint: reticle),
+                edge: previewLayer.captureDevicePointConverted(fromLayerPoint: CGPoint(x: reticle.x + radius, y: reticle.y))
+            )
         }
 
         override public class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }

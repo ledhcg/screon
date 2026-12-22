@@ -28,7 +28,7 @@
 ## App Mode (beta)
 
 Besides the full-screen RFB mode, Screon is growing an **App Mode**: individual Mac windows appear on the iPad as separate,
-resizable windows. It needs the free **Screon Helper** menu-bar app on the Mac (Accessibility and Screen Recording
+resizable windows. It needs the free **Screon for Mac** app (Accessibility and Screen Recording
 permissions) and **iPadOS 26**. RFB mode is unchanged and still works on iOS 18.
 
 - The link between iPad and helper is always encrypted and mutually authenticated with pinned keys; there is no unencrypted mode.
@@ -50,7 +50,7 @@ App Mode is in development: see [docs/app-status.md](docs/app-status.md) for wha
 
 - Only Apple's type 30 login protects your credentials. **The screen, keystrokes and clipboard travel
   unencrypted over RFB.** Use it on a network you trust, or tunnel it (for example over SSH or a VPN).
-- Pairing with the optional Mac helper, Screon Link, changes that for paired Macs: the session runs in an encrypted tunnel
+- Pairing with the optional Mac app, Screon for Mac, changes that for paired Macs: the session runs in an encrypted tunnel
   and the Mac is authenticated. The Mac account password is still required, and port 5900 stays open to other clients.
   This has not yet been tested between real devices; see [docs/pairing.md](docs/pairing.md).
 - VNC authentication (type 2) uses DES and is weak by design. Prefer an account login (type 30).
@@ -110,7 +110,6 @@ Sources/
   HaloDisplay/    Metal renderer and camera scanner for halo codes
   ConnectionKit/  saved computers, Bonjour browser, validation
 App/              SwiftUI iPhone/iPad app, UI tests
-Mac/              Screon Link, the optional Mac helper for pairing and encrypted sessions
 Tools/            rfbprobe (diagnostics), mock-rfb-server and replay-check (test helpers)
 docs/             protocol notes and app status
 ```

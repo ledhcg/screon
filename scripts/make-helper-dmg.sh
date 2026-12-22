@@ -1,15 +1,15 @@
 #!/bin/bash
-# Build a .dmg from a signed (and notarized) ScreonHelper.app. Skeleton used by helper-release.yml.
-# Usage: scripts/make-helper-dmg.sh <path/to/ScreonHelper.app> <output.dmg> [volume name]
+# Build a .dmg from a signed (and notarized) Screon.app. Skeleton used by helper-release.yml.
+# Usage: scripts/make-helper-dmg.sh <path/to/Screon.app> <output.dmg> [volume name]
 # Signing identity and notarization are handled by the caller; this script contains no secrets.
 set -euo pipefail
 
-APP="${1:?usage: make-helper-dmg.sh <ScreonHelper.app> <output.dmg> [volume name]}"
-OUT="${2:?usage: make-helper-dmg.sh <ScreonHelper.app> <output.dmg> [volume name]}"
-VOLNAME="${3:-Screon Helper}"
+APP="${1:?usage: make-helper-dmg.sh <Screon.app> <output.dmg> [volume name]}"
+OUT="${2:?usage: make-helper-dmg.sh <Screon.app> <output.dmg> [volume name]}"
+VOLNAME="${3:-Screon for Mac}"
 
 [ -d "$APP" ] || { echo "error: $APP is not a directory" >&2; exit 1; }
-[ "$(basename "$APP")" = "ScreonHelper.app" ] || { echo "error: expected ScreonHelper.app, got $(basename "$APP")" >&2; exit 1; }
+[ "$(basename "$APP")" = "Screon.app" ] || { echo "error: expected Screon.app, got $(basename "$APP")" >&2; exit 1; }
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT

@@ -24,7 +24,7 @@ public struct HaloAppearance: Sendable {
     public var symbolPhase: Double
     /// 0...1: the bands pull inward and the core spins up once a scanner has locked on.
     public var tighten: Float
-    /// 0...1: the data fades out and the core gathers when pairing has finished.
+    /// 0...1: progress of the success animation. Anything above 0 stops the data at once; 1 is the resting end state.
     public var completion: Float
 
     public init(motionTime: Double = 0, symbolPhase: Double = 0, tighten: Float = 0, completion: Float = 0) {

@@ -79,7 +79,8 @@ struct TestCamera {
 
 /// Shows `message` to `camera` at `fps` and returns what the scanner read and after how many camera frames.
 func scan(
-    _ message: PairingMessage, camera: TestCamera, fps: Double = 20, startAt: Double = 0.37, limit: Int = 70, seed: UInt64 = 1, orb: Bool = false
+    _ message: PairingMessage, camera: TestCamera, fps: Double = 20, startAt: Double = 0.37, limit: Int = 70, seed: UInt64 = 1, orb: Bool = false,
+    aim: HaloAim? = nil
 ) -> (message: PairingMessage?, frames: Int, everLocked: Bool) {
     let transmitter = HaloTransmitter(message: message)
     let field = HaloParticleField(seed: message.styleSeed)
@@ -105,7 +106,7 @@ func scan(
             guard let image = HaloImage(width: camera.width, height: camera.height, bytesPerRow: camera.width * 4, pixels: buffer) else {
                 return HaloScanner.Status()
             }
-            return scanner.process(image)
+            return scanner.process(image, aim: aim)
         }
         locked = locked || status.locked
         if let found = status.message { return (found, frame + 1, locked) }

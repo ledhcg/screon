@@ -12,7 +12,7 @@ public enum ConnectionSecurityNotice {
 
     /// Shown in the login dialog instead of `loginFooter` when the computer is reached through its paired helper.
     public static var linkedLoginFooter: String {
-        tr("This connection goes through Screon Link: it is encrypted, and only your paired Mac can answer it.")
+        tr("This connection goes through Screon on your Mac: it is encrypted, and only your paired Mac can answer it.")
     }
 
     /// Warning shown all session, or `nil` if the authentication method needs no extra caution.

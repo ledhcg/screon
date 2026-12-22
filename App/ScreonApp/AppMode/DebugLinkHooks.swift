@@ -32,7 +32,7 @@ enum DebugLinkHooks {
         var computer = model.saved.first { $0.name == name } ?? SavedConnection(name: name, target: target, username: "")
         if let text = environment["LINK_PAIRING"] {
             do {
-                let outcome = try await LinkPairing.pair(qrText: text, computerID: computer.id, addressOverride: (host, port))
+                let outcome = try await LinkPairing.pair(invitation: text, computerID: computer.id, addressOverride: (host, port))
                 computer.helper = outcome.helperEndpoint
             } catch {
                 NSLog("DebugLinkHooks: pairing failed: %@", String(describing: error))

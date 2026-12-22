@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publish a notarized Screon Helper disk image as GitHub Release helper-v<version>, with a signed update manifest, and point the
+# Publish a notarized Screon for Mac disk image as GitHub Release helper-v<version>, with a signed update manifest, and point the
 # fixed update channel (pre-release `helper-update`, read by the helper) at it. Run only when the maintainer asks for a release.
 #
 # Usage: scripts/publish-helper-release.sh <version> <ScreonHelper-<version>.dmg>
@@ -38,16 +38,16 @@ printf '{"version":"%s","url":"%s/download/%s/ScreonHelper-%s.dmg","sha256":"%s"
 swift scripts/sign-update-manifest.swift "$OUT/update-manifest.json" "$OUT/update-manifest.json.sig"
 unset UPDATE_SIGNING_KEY
 
-printf 'Screon Helper %s, signed with Developer ID and notarized by Apple (app and disk image).\n\nRequires macOS 15 or later, with Accessibility and Screen Recording granted.\n\nSHA-256 of the disk image: `%s`\n' \
+printf 'Screon for Mac %s, signed with Developer ID and notarized by Apple (app and disk image).\n\nRequires macOS 15 or later, with Accessibility and Screen Recording granted.\n\nSHA-256 of the disk image: `%s`\n' \
   "$VERSION" "$SHA" > "$OUT/notes.md"
-gh release create "$TAG" --repo "$REPO" --target "$(git rev-parse HEAD)" --title "Screon Helper $VERSION" --latest=false \
+gh release create "$TAG" --repo "$REPO" --target "$(git rev-parse HEAD)" --title "Screon for Mac $VERSION" --latest=false \
   --notes-file "$OUT/notes.md" "$DMG" "$OUT/update-manifest.json" "$OUT/update-manifest.json.sig"
 
 # The helper reads <channel>/update-manifest.json and its .sig; replace both only once the new release and its image exist.
 if ! gh release view "$CHANNEL" --repo "$REPO" >/dev/null 2>&1; then
   gh release create "$CHANNEL" --repo "$REPO" --target "$(git rev-parse HEAD)" --prerelease --latest=false \
-    --title "Screon Helper update channel" \
-    --notes "Signed update manifest read by Screon Helper's update check. It always points at the newest helper release; download the helper from that release, not from here."
+    --title "Screon for Mac update channel" \
+    --notes "Signed update manifest read by Screon for Mac's update check. It always points at the newest helper release; download the helper from that release, not from here."
 fi
 gh release upload "$CHANNEL" --repo "$REPO" --clobber "$OUT/update-manifest.json" "$OUT/update-manifest.json.sig"
 echo "published $TAG and updated $CHANNEL"

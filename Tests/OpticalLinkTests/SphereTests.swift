@@ -67,10 +67,36 @@ struct SphereTests {
         #expect(zip(a, b).contains { $0.alpha != $1.alpha })
     }
 
-    @Test func completionAndIdleDoNotTransmit() {
-        let idle = render(time: 1, transmitting: false)
-        let done = render(time: 1, completed: true, symbol: 1.45)
-        #expect(zip(idle, done).allSatisfy { $0.alpha == $1.alpha && ($0.alpha == 0 || $0.color == $1.color) })
-        #expect(done.dropFirst(15_700).allSatisfy { $0.alpha == 0 })
+    /// Every sprite of every moment of the success animation is the same whatever the data was: nothing leaks once pairing is done.
+    @Test func successAnimationCarriesNoData() {
+        var one = HaloLevels(), other = HaloLevels()
+        HaloTransmitter(message: syntheticMessage(seed: 84)).levels(at: 0.45, into: &one)
+        HaloTransmitter(message: syntheticMessage(seed: 85)).levels(at: 1.45, into: &other)
+        func draw(_ levels: HaloLevels, _ progress: Float) -> [HaloSprite] {
+            var sprites = [HaloSprite](repeating: HaloSprite(), count: field.spriteCount)
+            sprites.withUnsafeMutableBufferPointer {
+                field.write(levels: levels, appearance: HaloAppearance(motionTime: 2, completion: progress), transmitting: true, into: $0)
+            }
+            return sprites
+        }
+        for progress in [Float.ulpOfOne, 0.1, 0.2, 0.5, 0.8, 1] {
+            #expect(zip(draw(one, progress), draw(other, progress)).allSatisfy {
+                $0.position == $1.position && $0.alpha == $1.alpha && $0.color == $1.color
+            })
+        }
+    }
+
+    /// The end state is a ring with a check mark in it, upright whatever way the orb had turned.
+    @Test func successSettlesIntoARingAndACheckMark() {
+        for time in [0.0, 3, 17] {
+            let done = render(time: time, completed: true)
+            let distance = { (sprite: HaloSprite) in (sprite.position * sprite.position).sum().squareRoot() }
+            #expect(done[..<10_000].allSatisfy { (0.8...1.16).contains(distance($0)) })
+            let check = done[10_000..<15_700]
+            #expect(check.allSatisfy { distance($0) < 0.7 })
+            let lowest = check.max { $0.position.y < $1.position.y }?.position ?? .zero
+            #expect(abs(lowest.x + 0.12) < 0.1 && lowest.y > 0.25)
+            #expect(done.dropFirst(15_700).allSatisfy { $0.alpha == 0 })
+        }
     }
 }

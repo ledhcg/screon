@@ -33,7 +33,7 @@ The server is untrusted: it may be hostile, compromised or a man in the middle o
 
 ## App Mode link, pairing and helper
 
-The iPad–Mac link and the Screon Helper are a second trust boundary: **both directions are hostile input** (a rogue helper
+The iPad–Mac link and the Screon for Mac are a second trust boundary: **both directions are hostile input** (a rogue helper
 can attack the iPad, a rogue or replayed client can attack the Mac).
 
 - **Pinned identities only.** After pairing, each side accepts exactly the peer key it pinned (SPKI). No trust-on-every-connect,

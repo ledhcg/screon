@@ -87,7 +87,7 @@ public struct SavedConnection: Codable, Identifiable, Equatable, Sendable {
     public enum Target: Codable, Equatable, Sendable {
         case host(String, port: UInt16)
         case bonjour(name: String, type: String, domain: String)
-        /// Through the Screon Link helper on a paired Mac: found by the helper's identity key, reached over an encrypted,
+        /// Through Screon on a paired Mac: found by the helper's identity key, reached over an encrypted,
         /// authenticated tunnel. The key is public; the pairing itself lives in this device's Keychain.
         case helper(publicKey: Data, name: String)
     }

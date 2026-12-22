@@ -76,7 +76,7 @@ final class ComputerListUITests: XCTestCase {
         XCTAssertEqual(appMode.label, "Set up App Mode for Studio", "a computer without App Mode leads to the setup")
         UIShots.save(app, "computer-list-quick-actions")
         appMode.tap()
-        XCTAssertTrue(element(app, "pairing-method").waitForExistence(timeout: 10), "the setup sheet did not open:\n\(app.debugDescription)")
+        XCTAssertTrue(element(app, "pairing-without-camera").waitForExistence(timeout: 10), "the setup sheet did not open:\n\(app.debugDescription)")
     }
 
     func testTheScreenQuickActionOpensTheLoginLikeTheRow() {

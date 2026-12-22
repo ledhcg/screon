@@ -32,6 +32,7 @@ public final class HaloRenderer {
     private let available = (0..<3).map { _ in DispatchSemaphore(value: 1) }
     private var nextBuffer = 0
     private var field: SphereParticleField
+    private var fieldSeed: UInt32 = 0
     private var transmitter: HaloTransmitter?
     private var levels = HaloLevels()
     private let restingLevels = HaloLevels()
@@ -85,7 +86,9 @@ public final class HaloRenderer {
         float core = exp(-d2 * 5.12);
         float glow = (0.035 + 0.12 * smoothstep(0.45, 1.4, max(in.color.g, in.color.r))) * exp(-d2 * 1.6) * saturate(1.0 - d2);
         float light = core + glow;
-        return float4(in.color * light, light);
+        float3 color = in.color * light;
+        // Cover what is behind only as far as the dot shines: a dot that has gone dark must not leave a black speck on a lit background.
+        return float4(color, max3(color.r, color.g, color.b));
     }
     """
 
@@ -127,11 +130,16 @@ public final class HaloRenderer {
     }
 
     /// Changes what the halo shows. Each message gets its own particle field, seeded from the message's public rendezvous name.
-    public func show(_ message: PairingMessage?) {
-        guard message != transmitter?.message else { return }
-        transmitter = message.map(HaloTransmitter.init(message:))
+    ///
+    /// - Parameter transmitting: false draws the same orb without its data, for the device that has just read it.
+    public func show(_ message: PairingMessage?, transmitting: Bool = true) {
+        let sent = transmitting ? message : nil
+        if sent != transmitter?.message { transmitter = sent.map(HaloTransmitter.init(message:)) }
         // Every field has the same number of sprites, so the buffer never needs to grow.
-        field = SphereParticleField(seed: message?.styleSeed ?? 0)
+        let seed = message?.styleSeed ?? 0
+        guard seed != fieldSeed else { return }
+        fieldSeed = seed
+        field = SphereParticleField(seed: seed)
     }
 
     /// Encodes one frame into `pass`.
