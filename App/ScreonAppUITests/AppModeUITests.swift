@@ -37,7 +37,7 @@ final class AppModeUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: timeout), .completed, message)
     }
 
-    /// Opens a menu button and taps the item with this title (a SwiftUI menu shows its items as buttons).
+    /// Opens a menu button and taps the item with this title (or a sheet's button and one of its rows).
     private func choose(_ item: String, in menu: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         menu.tap()
         let button = app.labelled(item) // rows carry identifiers, so look them up by label
@@ -106,15 +106,10 @@ final class AppModeUITests: XCTestCase {
         waitForNonexistence(remote, timeout: 20, "the iPad window did not close")
     }
 
-    func testAppsCanBeSearched() throws {
+    /// A handful of apps needs no search: the field appears from thirteen on.
+    func testAFewAppsNeedNoSearch() throws {
         app.launch()
-        XCTAssertTrue(element("launcher-list").waitForExistence(timeout: 90))
-        XCTAssertTrue(element("app-row-com.example.draw").waitForExistence(timeout: 30))
-        let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 10))
-        search.tap()
-        search.typeText("term")
-        XCTAssertTrue(element("app-row-com.example.terminal").waitForExistence(timeout: 5))
-        waitForNonexistence(element("app-row-com.example.draw"), timeout: 5, "search did not filter the list")
+        XCTAssertTrue(element("app-row-com.example.draw").waitForExistence(timeout: 90))
+        XCTAssertFalse(element("launcher-search").exists)
     }
 }

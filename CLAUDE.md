@@ -17,6 +17,7 @@ Sources/ConnectionKit  saved computers (JSON), Bonjour browser, form validation,
 Sources/OpticalLink    orb code hidden in a star globe: spread-spectrum layout, convolutional + fountain code, scanner; reads the older halo code too
 Sources/PairingKit     pairing handshakes and encrypted record channel. CryptoKit, sans-IO
 Sources/LinkKit        Bonjour host/client, SecureByteStream (a ByteStream), trust store, relay, device identity
+Sources/DesignKit      Screon's own look for both apps: colours, type, motion, icons, controls, sheets. SwiftUI only
 Sources/HaloDisplay    Metal halo renderer, SwiftUI view, camera scanner
 Sources/LinkProtocol   App Mode wire format: frames, messages, bounded codecs. Pure, no I/O
 Sources/LinkTransport  App Mode link: QUIC + TCP/TLS fallback, pinned identities, pairing, session machine
@@ -24,6 +25,7 @@ Sources/WindowKit      iPad-side window model, stream/input glue for App Mode
 Sources/HelperCore     Mac-side helper logic (macOS only): capture, window control, authorization, files
 Sources/CZlib          system zlib module map
 Tools/rfbprobe         diagnostic CLI against a real server        Tools/mock-rfb-server  fake server for E2E tests (127.0.0.1)
+Tools/icons            the icon set (icons.json) and the script that turns it into Swift
 Tools/replay-check     independent Python ZRLE encoder/decoder     Tools/mock-link-helper  fake Mac app for App Mode (127.0.0.1)
 Helper/                Screon for Mac: window and menu bar app (project.yml = source of truth; the .xcodeproj is generated). Orb pairing, the
                        encrypted Screen Sharing tunnel (`ScreenLink`) and App Mode (`HelperModel` → `HelperCore`)
@@ -71,8 +73,8 @@ swift run mock-link-helper                                  # fake helper on 127
 - Match surrounding code. **English is the source language of everything**: code, comments, docs, UI strings, commit messages.
   Vietnamese exists only as a translation (`vi.lproj` tables, `README.vi.md`) and as Unicode test data. See
   `.claude/rules/localization.md`. Reply to people in the language they write in.
-- UI follows the design system in `App/ScreonApp/DesignSystem.swift` and `.claude/rules/design-system.md`: two layers (dark chrome over a
-  remote screen, system look elsewhere), one accent, monochrome icons, continuous corners from `Theme.Radius`, 44 pt hit targets.
+- UI is made of `Sources/DesignKit` only, by the standard in `.claude/rules/design-system.md`: no system controls, SF Symbols, raw colours
+  or fixed font sizes in views (`DesignRulesTests`), short production words, and the orb never changes (`OrbFrozenTests`).
 - Logic goes in the pure packages with Swift Testing (`@Suite`/`@Test`/`#expect`); UIKit/SwiftUI stays thin.
 - Hot paths (decode, upload, cursor) do not allocate per frame without a reason. They are built with `-O` even in debug.
 - Any new user-visible string: English in code through `tr("…")` (or SwiftUI `Text("…")`), plus its Vietnamese entry in the

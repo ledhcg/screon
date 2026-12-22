@@ -41,7 +41,7 @@ sides subtract that prediction. A new code starts at strength 0.06 (Nebula 0.078
 the next six.
 
 **Colours.** There are six palettes. Which one a code wears follows from the last byte of its public rendezvous name, so the scanning
-device shows the same colours without being told. By default every new code wears another palette; the user can fix one. The shape of the
+device shows the same colours without being told. Every new code wears another palette, picked by chance; nobody chooses it. The shape of the
 globe never changes, only its colours travel, over 2.4 s.
 
 The scanner has no markers to look for. It looks along rays for places where light ends, lets

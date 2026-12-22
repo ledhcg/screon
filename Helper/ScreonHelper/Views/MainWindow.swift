@@ -1,4 +1,5 @@
 import AppKit
+import DesignKit
 import HaloDisplay
 import HelperCore
 import OpticalLink
@@ -7,36 +8,94 @@ import SwiftUI
 /// The app's window: a sidebar with four pages.
 struct MainWindow: View {
     @Bindable var model: HelperModel
+    @AppStorage(ThemeChoice.key) private var theme = ThemeChoice.system
+    /// The colours of the resting orb: new ones each time the window opens.
+    @State private var resting = OrbPalette.allCases.randomElement() ?? .glacierGold
+    /// Permissions asked for since the window opened. macOS shows its question only once, so the next step is System Settings.
+    @State private var asked: Set<PermissionKind> = []
+    @State private var removing: DeviceEntry?
+    @State private var isRemoving = false
+    @State private var renaming: DeviceEntry?
+    @State private var isRenaming = false
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: Binding(get: { model.section }, set: { if let next = $0 { model.section = next } })) {
-                row(.overview, "Overview", "circle.hexagongrid.circle")
-                row(.devices, "Devices", "ipad.and.iphone", count: model.devices.count)
-                row(.permissions, "Permissions", "hand.raised", count: model.permissions.missingCount)
-                row(.settings, "Settings", "gearshape")
-            }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 185, max: 240)
-        } detail: {
-            Group {
-                switch model.section {
-                case .overview: OverviewPage(model: model)
-                case .devices: DevicesPage(model: model)
-                case .permissions: PermissionsPage(model: model)
-                case .settings: SettingsPage(model: model)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button { model.beginPairing() } label: { Label("Pair a Device", systemImage: "plus") }
-                    .help("Pair a Device")
-                    .keyboardShortcut("n")
-            }
+        HStack(spacing: 0) {
+            sidebar
+            Rectangle().fill(Paint.rim.color).frame(width: 1).ignoresSafeArea()
+            page.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 680, minHeight: 460)
-        .background { pageShortcuts }
+        .background { Paint.canvas.color.ignoresSafeArea() }
+        .background { pageShortcuts.disabled(isRemoving || isRenaming) }
+        .panel(isPresented: $isRenaming, title: Text("Rename")) {
+            if let device = renaming {
+                RenameForm(name: device.name) { name in
+                    model.rename(device, to: name)
+                    isRenaming = false
+                }
+                .id(device.id)
+            }
+        }
+        .dialog(
+            isPresented: $isRemoving, icon: .trash, paint: .danger, title: Text("Remove “\(removing?.displayName ?? "")”?"),
+            message: Text("Its session ends at once. It has to scan a new orb before it can reach this Mac again."),
+            actions: [
+                DialogAction("Remove", .danger) { if let removing { model.remove(removing) } },
+                DialogAction("Cancel", .quiet),
+            ]
+        )
+        .hostsOverlays()
+        .themed(theme)
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 9) {
+                IconView(.orb, size: 24).foregroundStyle(Paint.accent.color)
+                Text("Screon").type(.title)
+            }
+            .padding(.horizontal, 8)
+            .accessibilityElement(children: .combine)
+            Sidebar($model.section, [
+                SidebarItem(.overview, "Overview", icon: .computer),
+                SidebarItem(.devices, "Devices", icon: .devices, count: model.devices.count),
+                SidebarItem(.permissions, "Permissions", icon: .shield, count: model.permissions.missingCount, countPaint: .warning),
+                SidebarItem(.settings, "Settings", icon: .settings),
+            ])
+            Spacer(minLength: 0)
+            Button { model.beginPairing() } label: {
+                HStack(spacing: 7) {
+                    IconView(.scan, size: 17)
+                    Text("Pair a device").lineLimit(1).minimumScaleFactor(0.8)
+                }
+            }
+            .buttonStyle(ActionStyle(isWide: true))
+            .keyboardShortcut("n")
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 14)
+        .padding(.bottom, 14)
+        .frame(width: 196)
+        .background { Paint.surface.color.ignoresSafeArea() }
+    }
+
+    @ViewBuilder private var page: some View {
+        switch model.section {
+        case .overview: OverviewPage(model: model, resting: resting)
+        case .devices: DevicesPage(model: model, rename: rename, remove: remove)
+        case .permissions: PermissionsPage(model: model, asked: $asked)
+        case .settings: SettingsPage(model: model, theme: $theme)
+        }
+    }
+
+    private func rename(_ device: DeviceEntry) {
+        renaming = device
+        isRenaming = true
+    }
+
+    private func remove(_ device: DeviceEntry) {
+        removing = device
+        isRemoving = true
     }
 
     /// ⌘1 to ⌘4 open the pages, in sidebar order.
@@ -48,10 +107,45 @@ struct MainWindow: View {
         .opacity(0)
         .accessibilityHidden(true)
     }
+}
 
-    private func row(_ section: MainSection, _ title: LocalizedStringKey, _ symbol: String, count: Int = 0) -> some View {
-        // The tag goes last: with the badge outside it, the list no longer sees the tag and the row cannot be selected.
-        Label(title, systemImage: symbol).badge(count).tag(section)
+/// A title and what is under it, at a width that can be read.
+private struct Page<Content: View>: View {
+    let title: LocalizedStringKey
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                ScreenHeader(Text(title)) { EmptyView() }
+                content
+            }
+            .frame(maxWidth: 640)
+            .padding(.horizontal, 28)
+            .padding(.top, 12)
+            .padding(.bottom, 28)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
+/// Something that is wrong or waiting, in words, with at most one thing to do about it.
+private struct NoteRow<Action: View>: View {
+    let text: Text
+    let icon: Icon
+    var paint = Paint.warning
+    @ViewBuilder let action: Action
+
+    var body: some View {
+        HStack(spacing: 12) {
+            IconView(icon, size: 18).foregroundStyle(paint.color).frame(minWidth: 20)
+            text.type(.body).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            action
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(minHeight: Metrics.row)
     }
 }
 
@@ -59,111 +153,96 @@ struct MainWindow: View {
 
 private struct OverviewPage: View {
     let model: HelperModel
+    let resting: OrbPalette
 
     var body: some View {
-        Form {
-            Section { hero }
-            Section("This Mac") {
-                StatusRow(
-                    state: model.link.screenSharing == .on ? "On" : model.link.screenSharing == .off ? "Off" : nil,
-                    level: model.link.screenSharing == .on ? .good : model.link.screenSharing == .off ? .warning : .idle,
-                    title: "Screen Sharing",
-                    detail: model.link.screenSharing == .off
-                        ? "Turn it on to see and control the whole screen." : "Shows and controls the whole screen, through an encrypted tunnel."
-                ) {
-                    if model.link.screenSharing == .off { Button("Turn On…") { model.openSettings(.sharing) } }
-                }
-                StatusRow(
-                    state: model.startError == nil && model.permissions.allGranted ? "Ready" : nil,
-                    level: model.startError != nil ? .warning : model.permissions.allGranted ? .good : .warning,
-                    title: "App Mode",
-                    detail: model.startError != nil ? "Not running."
-                        : model.permissions.allGranted ? "Opens single apps and windows on your device." : "Needs permissions before it can show windows."
-                ) {
-                    if model.startError != nil {
-                        Button("Try Again") { Task { await model.restartService() } }
-                    } else if !model.permissions.allGranted {
-                        Button("Review…") { model.section = .permissions }
-                    }
-                }
+        let connected = model.devices.filter(\.isConnected)
+        Page(title: "Overview") {
+            hero(connected).arrives(0)
+            Panel("This Mac") {
+                screenSharing
+                appMode
                 if !model.link.isListening, !model.link.isStarting {
-                    StatusRow(level: .warning, title: "Pairing", detail: "Screon could not start listening on the local network.") {
-                        Button("Try Again") { Task { await model.link.start() } }
+                    NoteRow(text: Text("Screon could not start listening on the local network."), icon: .alert) {
+                        Button("Try again") { Task { await model.link.start() } }.buttonStyle(ActionStyle(.quiet))
                     }
                 }
                 ForEach(Array(model.blockingIssues.enumerated()), id: \.offset) { _, issue in
-                    Label(issue.message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    NoteRow(text: Text(issue.message), icon: .alert) { EmptyView() }
                 }
-                if model.restartPending {
-                    Label("Some changes apply after the device disconnects.", systemImage: "clock").foregroundStyle(.secondary)
-                }
+                if model.restartPending { RestartPendingRow() }
             }
-            let connected = model.devices.filter(\.isConnected)
-            if connected.isEmpty, !model.devices.isEmpty {
-                Section {
-                    LabeledContent("Paired devices: \(model.devices.count)") { Button("Manage…") { model.section = .devices } }
-                }
-            }
+            .arrives(1)
             if !connected.isEmpty {
-                Section("Connected now") {
-                    ForEach(connected) { DeviceRow(model: model, device: $0) }
+                Panel("Connected now") {
+                    ForEach(connected) { device in
+                        Row(Text(device.displayName), icon: device.icon, detail: Text(device.kinds)) {
+                            Button("Disconnect") { model.disconnect(device) }.buttonStyle(ActionStyle(.quiet))
+                        }
+                    }
                     if !model.status.sessions.isEmpty {
-                        LabeledContent("Windows moved by App Mode") { Button("Restore Windows") { model.restoreWindows() } }
+                        Row("Windows moved by App Mode", icon: .windows) {
+                            Button("Restore") { model.restoreWindows() }.buttonStyle(ActionStyle(.quiet))
+                        }
                     }
                 }
+                .arrives(2)
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("Overview")
     }
 
-    private var hero: some View {
+    private func hero(_ connected: [DeviceEntry]) -> some View {
         HStack(spacing: 18) {
-            HaloView(message: nil, transmitting: false, animated: false, resting: model.orbPalette ?? .glacierGold)
+            HaloView(message: nil, transmitting: false, animated: false, resting: resting)
                 .frame(width: 128, height: 128)
-                .background(Style.night, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .background(Paint.night.color, in: .rounded(22))
+                .clipShape(.rounded(22))
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 7) {
-                    StatusDot(level: model.summary.level)
-                    Text(model.summary.text).font(.title3.weight(.semibold))
+                HStack(spacing: 9) {
+                    LiveDot(model.summary.paint)
+                    Text(model.summary.text).type(.title).fixedSize(horizontal: false, vertical: true)
                 }
-                Text(model.devices.isEmpty
-                    ? "Pair an iPhone or iPad by scanning an orb with Screon. It takes a few seconds."
-                    : "Paired devices find this Mac by themselves on the same network.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Pair a Device…") { model.beginPairing() }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .padding(.top, 4)
+                if connected.isEmpty {
+                    Text(model.devices.isEmpty ? "No device is paired yet." : "No device is connected.").type(.body, .inkSoft)
+                }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
         }
-        .padding(.vertical, 6)
+        .padding(16)
+        .card()
+    }
+
+    private var screenSharing: some View {
+        Row("Screen Sharing", icon: .screen) {
+            switch model.link.screenSharing {
+            case .on: Status(Text("On"), .success)
+            case .off:
+                Status(Text("Off"), .warning)
+                Button("Turn on") { model.openSettings(.sharing) }.buttonStyle(ActionStyle(.quiet))
+            case .unknown: EmptyView()
+            }
+        }
+    }
+
+    private var appMode: some View {
+        Row("App Mode", icon: .windows) {
+            if model.startError != nil {
+                Status(Text("Not running"), .warning)
+                Button("Try again") { Task { await model.restartService() } }.buttonStyle(ActionStyle(.quiet))
+            } else if !model.permissions.allGranted {
+                Status(Text("Needs permissions"), .warning)
+                Button("Review") { model.section = .permissions }.buttonStyle(ActionStyle(.quiet))
+            } else {
+                Status(Text("Ready"), .success)
+            }
+        }
     }
 }
 
-private struct StatusRow<Actions: View>: View {
-    /// The state in a word, for those who cannot tell it from the dot.
-    var state: LocalizedStringKey?
-    let level: StatusDot.Level
-    let title: LocalizedStringKey
-    let detail: LocalizedStringKey
-    @ViewBuilder var actions: Actions
-
+private struct RestartPendingRow: View {
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            StatusDot(level: level).padding(.top, 5)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
-            if let state { Text(state).foregroundStyle(.secondary) }
-            actions
-        }
-        .accessibilityElement(children: .contain)
+        NoteRow(text: Text("Some changes apply after the device disconnects."), icon: .clock, paint: .inkSoft) { EmptyView() }
     }
 }
 
@@ -171,160 +250,161 @@ private struct StatusRow<Actions: View>: View {
 
 private struct DevicesPage: View {
     let model: HelperModel
+    let rename: (DeviceEntry) -> Void
+    let remove: (DeviceEntry) -> Void
 
     var body: some View {
         if model.devices.isEmpty {
-            ContentUnavailableView {
-                Label("No paired devices", systemImage: "ipad.and.iphone")
-            } description: {
-                Text("Open Screon on your iPhone or iPad and scan the orb this Mac shows.")
-            } actions: {
-                Button("Pair a Device…") { model.beginPairing() }.buttonStyle(.borderedProminent)
+            EmptyState("No paired devices", icon: .devices) {
+                Button("Pair a device") { model.beginPairing() }.buttonStyle(ActionStyle(.quiet))
             }
-            .navigationTitle("Devices")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            Form {
-                Section {
-                    ForEach(model.devices) { DeviceRow(model: model, device: $0) }
-                } footer: {
-                    Text("Removing a device ends its session at once. It has to scan a new orb to come back.")
-                        .foregroundStyle(.secondary)
+            Page(title: "Devices") {
+                VStack(spacing: 10) {
+                    ForEach(Array(model.devices.enumerated()), id: \.element.id) { index, device in
+                        DeviceCard(device: device, disconnect: { model.disconnect(device) }, rename: { rename(device) }, remove: { remove(device) })
+                            .arrives(index)
+                    }
                 }
             }
-            .formStyle(.grouped)
-            .navigationTitle("Devices")
         }
     }
 }
 
-private struct DeviceRow: View {
-    let model: HelperModel
+private struct DeviceCard: View {
     let device: DeviceEntry
-    @State private var editing = false
-    @State private var draft = ""
-    @State private var confirming = false
-    @FocusState private var focused: Bool
+    let disconnect: @MainActor () -> Void
+    let rename: @MainActor () -> Void
+    let remove: @MainActor () -> Void
+    @Environment(\.appearsActive) private var isActive
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: device.symbol)
-                .font(.title3)
-                .foregroundStyle(device.isConnected ? .green : .secondary)
-                .frame(width: 26)
-                .accessibilityHidden(true)
-            if editing {
-                TextField("Name", text: $draft)
-                    .labelsHidden()
-                    .textFieldStyle(.roundedBorder)
-                    .focused($focused)
-                    .onAppear { focused = true } // not from the menu action: the field does not exist yet there
-                    .onSubmit(commit)
-                    .onExitCommand { editing = false }
-                Button("Cancel") { editing = false }
-                Button("Save", action: commit)
-                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            } else {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(device.displayName).lineLimit(1)
-                    Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
-                if device.isConnected { Button("Disconnect") { model.disconnect(device) } }
-                Menu { actions } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .accessibilityLabel("Options for \(device.displayName)")
+        HStack(spacing: 14) {
+            IconTile(device.icon, size: 44, paint: device.isConnected ? .accent : .inkSoft)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(device.displayName).type(.heading).lineLimit(1)
+                Status(Text(state), device.isConnected ? .success : .inkFaint, isLive: device.isConnected && isActive)
+                Text(device.kinds).type(.caption, .inkSoft).lineLimit(1)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            if device.isConnected { Button("Disconnect", action: disconnect).buttonStyle(ActionStyle(.quiet)) }
+            MenuButton(items: [
+                MenuItem("Rename", icon: .edit, action: rename),
+                MenuItem("Remove", icon: .trash, isDanger: true, action: remove),
+            ]) { IconView(.more, size: 18) }
+                .buttonStyle(RoundStyle(size: 32))
+                .help("More")
+                .accessibilityLabel("Options for \(device.displayName)")
         }
-        .contentShape(Rectangle())
-        .contextMenu { actions }
-        .confirmationDialog("Remove “\(device.displayName)”?", isPresented: $confirming) {
-            Button("Remove", role: .destructive) { model.remove(device) }
-        } message: {
-            Text("Its session ends at once. It has to scan a new orb before it can reach this Mac again.")
-        }
+        .padding(14)
+        .card()
     }
 
-    @ViewBuilder private var actions: some View {
-        Button("Rename…") {
-            draft = device.name
-            editing = true
-        }
-        Button("Remove…", role: .destructive) { confirming = true }
-    }
-
-    private var detail: String {
-        let kinds = [
-            device.tunnel == nil ? nil : String(localized: "Screen Sharing"), device.appMode == nil ? nil : String(localized: "App Mode"),
-        ].compactMap { $0 }.joined(separator: " + ")
-        let state = device.isConnected
+    private var state: String {
+        device.isConnected
             ? String(localized: "Connected") : String(localized: "Paired \(device.addedAt.formatted(date: .abbreviated, time: .omitted))")
-        return "\(kinds) · \(state)"
     }
+}
 
-    private func commit() {
-        model.rename(device, to: draft)
-        editing = false
+private struct RenameForm: View {
+    @State var name: String
+    let save: (String) -> Void
+    @FocusState private var isFocused: Bool
+
+    private var isEmpty: Bool { name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Field("Name", text: $name)
+                .focused($isFocused)
+                .onSubmit { if !isEmpty { save(name) } }
+            Button("Save") { save(name) }
+                .buttonStyle(ActionStyle(isWide: true))
+                .disabled(isEmpty)
+        }
+        .onAppear { isFocused = true }
     }
 }
 
 // MARK: - Permissions
 
-/// Live checklist of what App Mode needs from macOS. The model checks again every two seconds while this is on screen, so a row turns
-/// green by itself when the person flips the switch in System Settings.
+/// What App Mode needs from macOS. The model checks again every two seconds while this is on screen, so a card changes by itself when
+/// the person flips the switch in System Settings.
 private struct PermissionsPage: View {
     let model: HelperModel
+    @Binding var asked: Set<PermissionKind>
 
     var body: some View {
-        Form {
-            Section {
-                row(
-                    .accessibility, "Accessibility", "Finds windows and moves the pointer and keys you send from your device.", pane: .accessibility)
-                row(
-                    .postEvents, "Control input", "Posts mouse and keyboard events. Usually granted together with Accessibility.",
-                    pane: .accessibility)
-                row(
-                    .screenRecording, "Screen Recording",
-                    "Captures the windows you open. If they stay black after you allow it, also check Remote Desktop in the same list.",
-                    pane: .screenRecording)
-            } header: {
-                Text("App Mode")
-            } footer: {
-                Text("Screen Sharing through Screon needs none of these.").foregroundStyle(.secondary)
-            }
-            Section {
-                StatusRow(
-                    level: .idle, title: "Local Network",
-                    detail: "macOS gives apps no way to check this one. If your device cannot find this Mac, make sure Screon is allowed here."
-                ) { Button("Open Settings") { model.openSettings(.localNetwork) } }
+        Page(title: "Permissions") {
+            VStack(spacing: 10) {
+                card(.accessibility, "Accessibility", "Lets your devices move and use the windows of this Mac.", icon: .windows, pane: .accessibility)
+                    .arrives(0)
+                card(.postEvents, "Control input", "Lets your devices use the pointer and the keyboard.", icon: .pointer, pane: .accessibility)
+                    .arrives(1)
+                card(.screenRecording, "Screen Recording", "Lets your devices see the windows of this Mac.", icon: .screen, pane: .screenRecording)
+                    .arrives(2)
+                PermissionCard(
+                    title: "Local Network", detail: "Lets your devices find this Mac.", icon: .network, state: "Cannot be checked here", paint: .inkFaint
+                ) {
+                    Button("Open Settings") { model.openSettings(.localNetwork) }.buttonStyle(ActionStyle(.quiet))
+                }
+                .arrives(3)
             }
             if !model.permissions.allGranted {
-                Section {
-                    LabeledContent("Some permissions only take effect after a restart.") {
-                        Button("Restart Screon") { model.relaunch() }
+                Panel {
+                    NoteRow(text: Text("Some permissions only take effect after a restart."), icon: .refresh, paint: .inkSoft) {
+                        Button("Restart Screon") { model.relaunch() }.buttonStyle(ActionStyle(.quiet))
                     }
+                }
+                .arrives(4)
+            }
+        }
+    }
+
+    private func card(
+        _ kind: PermissionKind, _ title: LocalizedStringKey, _ detail: LocalizedStringKey, icon: Icon, pane: HelperModel.SettingsPane
+    ) -> some View {
+        let isGranted = model.permissions.isGranted(kind)
+        return PermissionCard(title: title, detail: detail, icon: icon, state: isGranted ? "Allowed" : "Not allowed", paint: isGranted ? .success : .warning) {
+            if !isGranted {
+                if asked.contains(kind) {
+                    Button("Open Settings") { model.openSettings(pane) }.buttonStyle(ActionStyle(.quiet))
+                } else {
+                    Button("Allow") {
+                        asked.insert(kind)
+                        model.request(kind)
+                    }
+                    .buttonStyle(ActionStyle(.quiet))
                 }
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("Permissions")
     }
+}
 
-    private func row(
-        _ kind: PermissionKind, _ title: LocalizedStringKey, _ detail: LocalizedStringKey, pane: HelperModel.SettingsPane
-    ) -> some View {
-        let granted = model.permissions.isGranted(kind)
-        return StatusRow(level: granted ? .good : .warning, title: title, detail: detail) {
-            if granted {
-                Text("Allowed").foregroundStyle(.secondary)
-            } else {
-                Button("Settings") { model.openSettings(pane) }
-                Button("Allow…") { model.request(kind) }.buttonStyle(.borderedProminent)
+private struct PermissionCard<Action: View>: View {
+    let title: LocalizedStringKey
+    let detail: LocalizedStringKey
+    let icon: Icon
+    let state: LocalizedStringKey
+    let paint: Paint
+    @ViewBuilder let action: Action
+
+    var body: some View {
+        HStack(spacing: 14) {
+            IconTile(icon)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).type(.heading)
+                Text(detail).type(.caption, .inkSoft).fixedSize(horizontal: false, vertical: true)
+                Status(Text(state), paint)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            action
         }
+        .padding(14)
+        .card()
     }
 }
 
@@ -332,62 +412,60 @@ private struct PermissionsPage: View {
 
 private struct SettingsPage: View {
     @Bindable var model: HelperModel
+    @Binding var theme: ThemeChoice
 
     var body: some View {
-        Form {
-            Section("General") {
-                Toggle("Open at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
+        Page(title: "Settings") {
+            Panel("General") {
+                SwitchRow("Open at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
                 if model.loginItemStatus == .requiresApproval {
-                    LabeledContent("Approve Screon in Login Items.") {
-                        Button("Open Settings") { model.openLoginItemsSettings() }
-                    }
+                    loginNote("Approve Screon in Login Items.")
                 } else if model.loginItemError {
-                    LabeledContent {
-                        Button("Open Settings") { model.openLoginItemsSettings() }
-                    } label: {
-                        Label("Could not change the login item.", systemImage: "exclamationmark.triangle.fill")
-                    }
+                    loginNote("Could not change the login item.")
+                }
+                Row("Appearance") {
+                    Segments($theme, [Option(.system, "System"), Option(.light, "Light"), Option(.dark, "Dark")]).frame(width: 240)
                 }
             }
-            Section("Orb") {
-                Picker("Colour", selection: $model.orbPalette) {
-                    Text(OrbPalette?.none.title).tag(OrbPalette?.none)
-                    Divider()
-                    ForEach(OrbPalette.allCases, id: \.self) { Text(Optional($0).title).tag(Optional($0)) }
-                }
+            .arrives(0)
+            Panel("App Mode") {
+                SwitchRow("Ask before each session", isOn: $model.askBeforeEachSession)
+                SwitchRow("Use a virtual display for windows", isOn: $model.useVirtualStage)
+                SwitchRow("Stream app audio", isOn: $model.audioEnabled)
+                if model.restartPending { RestartPendingRow() }
             }
-            Section {
-                Toggle("Ask before each session", isOn: $model.askBeforeEachSession)
-                Toggle(isOn: $model.useVirtualStage) {
-                    Text("Use a virtual display for windows")
-                    Text("Windows move off this Mac's screen while a device shows them.")
-                }
-                Toggle("Stream app audio", isOn: $model.audioEnabled)
-            } header: {
-                Text("App Mode")
-            } footer: {
-                if model.restartPending { Text("Some changes apply after the device disconnects.").foregroundStyle(.secondary) }
+            .arrives(1)
+            Panel("Updates") {
+                SwitchRow("Check for updates automatically", isOn: $model.checkUpdatesAutomatically)
+                Row("Version \(model.versionString)", detail: updateState) { updateAction }
             }
-            Section("Updates") {
-                Toggle("Check for updates automatically", isOn: $model.checkUpdatesAutomatically)
-                LabeledContent {
-                    Button("Check Now") { Task { await model.checkForUpdates() } }.disabled(model.update == .checking)
-                } label: {
-                    Text("Version \(model.versionString)")
-                    updateState
-                }
-            }
+            .arrives(2)
         }
-        .formStyle(.grouped)
-        .navigationTitle("Settings")
     }
 
-    @ViewBuilder private var updateState: some View {
+    private func loginNote(_ text: LocalizedStringKey) -> some View {
+        NoteRow(text: Text(text), icon: .alert) {
+            Button("Open Settings") { model.openLoginItemsSettings() }.buttonStyle(ActionStyle(.quiet))
+        }
+    }
+
+    @ViewBuilder private var updateAction: some View {
+        if case .available(_, let url) = model.update {
+            Button("Download") { NSWorkspace.shared.open(url) }.buttonStyle(ActionStyle())
+        } else {
+            if model.update == .checking { Spinner(size: 16).foregroundStyle(Paint.inkSoft.color) }
+            Button("Check now") { Task { await model.checkForUpdates() } }
+                .buttonStyle(ActionStyle(.quiet))
+                .disabled(model.update == .checking)
+        }
+    }
+
+    private var updateState: Text? {
         switch model.update {
-        case .idle: EmptyView()
+        case .idle: nil
         case .checking: Text("Checking for updates…")
         case .upToDate: Text("Screon is up to date.")
-        case .available(let version, let url): Link("Version \(version) is available", destination: url)
+        case .available(let version, _): Text("Version \(version) is available")
         case .needsNewerMacOS(let version): Text("Version \(version) needs a newer macOS.")
         case .notConfigured: Text("Update checks are not set up in this build.")
         case .failed: Text("Could not check for updates.")

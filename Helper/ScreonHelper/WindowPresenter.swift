@@ -1,4 +1,5 @@
 import AppKit
+import DesignKit
 import SwiftUI
 
 /// Owns the app's ordinary windows. AppKit windows rather than SwiftUI scenes so any part of the app can open them, including at launch,
@@ -31,22 +32,22 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
             return
         }
         let controller = NSHostingController(rootView: content())
-        if style == .main { controller.sceneBridgingOptions = [.title, .toolbars] }
         let window = NSWindow(contentViewController: controller)
         window.title = title
+        window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
         window.delegate = self
         switch style {
         case .main:
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            window.backgroundColor = NSColor(Paint.canvas.color)
             window.setContentSize(NSSize(width: 780, height: 560))
             window.contentMinSize = NSSize(width: 680, height: 460)
             window.center()
             window.setFrameAutosaveName("main")
         case .pairing:
             window.styleMask = [.titled, .closable, .fullSizeContentView]
-            window.titleVisibility = .hidden
             window.appearance = NSAppearance(named: .darkAqua)
             window.isMovableByWindowBackground = true
             window.standardWindowButton(.zoomButton)?.isHidden = true

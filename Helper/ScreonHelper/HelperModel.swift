@@ -1,12 +1,12 @@
 import AppKit
 import ApplicationServices
 import CoreGraphics
+import DesignKit
 import Foundation
 import HelperCore
 import LinkProtocol
 import LinkTransport
 import Observation
-import OpticalLink
 import os
 import ServiceManagement
 import SwiftUI
@@ -54,9 +54,15 @@ struct DeviceEntry: Identifiable, Equatable {
     var isConnected = false
 
     /// iOS names devices "iPhone" or "iPad" unless the owner renamed them here.
-    var symbol: String {
-        if name.localizedCaseInsensitiveContains("ipad") { return "ipad" }
-        return name.localizedCaseInsensitiveContains("iphone") ? "iphone" : "ipad.and.iphone"
+    var icon: Icon {
+        if name.localizedCaseInsensitiveContains("ipad") { return .tablet }
+        return name.localizedCaseInsensitiveContains("iphone") ? .phone : .devices
+    }
+
+    /// What it is paired for.
+    var kinds: String {
+        [tunnel == nil ? nil : String(localized: "Screen Sharing"), appMode == nil ? nil : String(localized: "App Mode")]
+            .compactMap { $0 }.joined(separator: " + ")
     }
 
     var displayName: String { name.isEmpty ? String(localized: "Unnamed device") : name }
@@ -79,8 +85,6 @@ enum SettingsKey {
     static let checkUpdatesAutomatically = "checkUpdatesAutomatically"
     static let onboardingDone = "onboardingDone"
     static let lastUpdateCheck = "lastUpdateCheck"
-    /// Raw value of an `OrbPalette`; absent: a new colour with every code.
-    static let orbPalette = "orbPalette"
     /// App Mode key hash (hex) → tunnel fingerprint (hex) of the same physical device. Display only: it decides nothing about trust.
     static let sameDevice = "sameDevice"
 }
@@ -125,14 +129,6 @@ final class HelperModel {
         didSet { UserDefaults.standard.set(checkUpdatesAutomatically, forKey: SettingsKey.checkUpdatesAutomatically) }
     }
 
-    /// Colours of the orb; nil gives every code new ones.
-    var orbPalette: OrbPalette? {
-        didSet {
-            UserDefaults.standard.set(orbPalette?.rawValue, forKey: SettingsKey.orbPalette)
-            Task { await link.setPalette(orbPalette) }
-        }
-    }
-
     // MARK: Collaborators
 
     let windows = WindowPresenter()
@@ -165,12 +161,13 @@ final class HelperModel {
         useVirtualStage = defaults.bool(forKey: SettingsKey.useVirtualStage)
         audioEnabled = defaults.bool(forKey: SettingsKey.audioEnabled)
         checkUpdatesAutomatically = defaults.bool(forKey: SettingsKey.checkUpdatesAutomatically)
-        orbPalette = (defaults.object(forKey: SettingsKey.orbPalette) as? Int).flatMap(OrbPalette.init(rawValue:))
     }
 
     // MARK: Lifecycle
 
     func launch() async {
+        // Older versions let people choose a colour for the orb.
+        UserDefaults.standard.removeObject(forKey: "orbPalette")
         refreshLoginItem()
         refreshPermissions()
         windows.onVisibilityChange = { [weak self] visible in self?.uiVisible(visible, key: "windows") }
@@ -181,7 +178,6 @@ final class HelperModel {
         }
         if !UserDefaults.standard.bool(forKey: SettingsKey.onboardingDone) { showOnboarding() }
         // The two services are independent: Screen Sharing must work even if App Mode cannot start, and the other way round.
-        await link.setPalette(orbPalette)
         async let tunnel: Void = link.start()
         await startService()
         await tunnel
@@ -453,7 +449,7 @@ final class HelperModel {
 
     private func showPairingWindow() {
         windows.show(
-            id: WindowID.pairing, title: String(localized: "Pair a Device"), style: .pairing, onClose: { [weak self] in self?.cancelPairing() }
+            id: WindowID.pairing, title: String(localized: "Pair a device"), style: .pairing, onClose: { [weak self] in self?.cancelPairing() }
         ) { PairingView(model: self) }
     }
 
@@ -649,11 +645,11 @@ final class HelperModel {
     }
 
     /// One line that says how things stand, for the menu bar panel and the overview.
-    var summary: (level: StatusDot.Level, text: LocalizedStringKey) {
-        if link.isStarting || status.phase == .starting { return (.idle, "Starting…") }
+    var summary: (paint: Paint, text: LocalizedStringKey) {
+        if link.isStarting || status.phase == .starting { return (.inkFaint, "Starting…") }
         if !link.isListening && startError != nil { return (.warning, "Not running") }
-        if isInUse { return (.good, "A device is using this Mac") }
-        return needsAttention ? (.warning, "Ready, with limits") : (.good, "Ready")
+        if isInUse { return (.success, "A device is using this Mac") }
+        return needsAttention ? (.warning, "Ready, with limits") : (.success, "Ready")
     }
 
     /// Anyone using this Mac right now, through either service.
@@ -674,10 +670,14 @@ final class HelperModel {
         }
     }
 
-    var menuBarSymbol: String {
-        if startError != nil && !link.isListening { return "exclamationmark.triangle" }
-        return isInUse ? "circle.hexagongrid.circle.fill" : "circle.hexagongrid.circle"
+    var menuBarImage: NSImage {
+        if startError != nil && !link.isListening { return Self.menuBarImages.warning }
+        return isInUse ? Self.menuBarImages.inUse : Self.menuBarImages.idle
     }
+
+    private static let menuBarImages = (
+        idle: Icon.orb.menuBarImage(), inUse: Icon.orb.menuBarImage(isFilled: true), warning: Icon.alert.menuBarImage()
+    )
 }
 
 enum WindowID {
@@ -689,19 +689,4 @@ enum MainSection: Hashable, CaseIterable { case overview, devices, permissions, 
 
 extension Data {
     var hex: String { map { String(format: "%02x", $0) }.joined() }
-}
-
-extension Optional where Wrapped == OrbPalette {
-    /// Name of a colour choice, for people.
-    var title: String {
-        switch self {
-        case nil: String(localized: "New colour with every code")
-        case .glacierGold?: String(localized: "Glacier Gold")
-        case .aurora?: String(localized: "Aurora")
-        case .ember?: String(localized: "Ember")
-        case .moonstone?: String(localized: "Moonstone")
-        case .nebula?: String(localized: "Nebula")
-        case .jade?: String(localized: "Jade")
-        }
-    }
 }

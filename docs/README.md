@@ -5,6 +5,9 @@
   code, disassembly, function addresses or binary hashes.
 - [`app-status.md`](app-status.md): what the iPhone/iPad app has actually been verified to do, with the evidence (test name or
   measurement), plus how to run and measure it. Anything unproven is listed under "Not yet verified".
+- [`graphite-design-system.vi.md`](graphite-design-system.vi.md): the maintainer's design specification (Graphite Monochrome, in Vietnamese). The working standard made from it is
+  `.claude/rules/design-system.md`.
+- [`ui-redesign-plan.md`](ui-redesign-plan.md): how Screon's own look came about: the audit of the old one, colours, components, screens and phases.
 
 Evidence tags used in `protocol-notes.md`: **[QS]** observed directly, **[SL]** inferred, **[CB]** unknown / needs verification.
 Never promote a claim to a stronger tag without evidence.

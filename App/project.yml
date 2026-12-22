@@ -44,6 +44,8 @@ targets:
       - package: Screon
         product: LinkKit
       - package: Screon
+        product: DesignKit
+      - package: Screon
         product: HaloDisplay
       - package: Screon
         product: LinkProtocol

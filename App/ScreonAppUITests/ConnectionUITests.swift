@@ -10,7 +10,7 @@ final class ConnectionUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        XCTAssertTrue(app.textFields["address-field"].waitForExistence(timeout: 15), "address field not found:\n\(app.debugDescription)")
+        app.waitForList()
         return app
     }
 
@@ -21,15 +21,13 @@ final class ConnectionUITests: XCTestCase {
     }
 
     private func openLogin(_ app: XCUIApplication, address: String) {
-        let field = app.textFields["address-field"]
-        field.tap()
-        field.typeText(address + "\n")
+        app.openAddress().typeText(address + "\n")
         XCTAssertTrue(app.secureTextFields["login-password"].waitForExistence(timeout: 10), "login dialog did not appear")
     }
 
     func testEmptyAddressExplainsInsteadOfDoingNothing() {
         let app = launch()
-        app.textFields["address-field"].tap()
+        app.openAddress()
         app.typeText("\n")
         XCTAssertTrue(app.staticTexts["Enter a computer name or address."].waitForExistence(timeout: 5))
         XCTAssertFalse(app.secureTextFields["login-password"].exists, "an empty address must not open the dialog")
@@ -37,7 +35,7 @@ final class ConnectionUITests: XCTestCase {
 
     func testBadPortIsReportedBeforeAnyNetworkAttempt() {
         let app = launch()
-        app.textFields["address-field"].tap()
+        app.openAddress()
         app.typeText("mac.local:99999\n")
         XCTAssertTrue(app.staticTexts["The port must be a number from 1 to 65535."].waitForExistence(timeout: 5))
     }
@@ -79,9 +77,9 @@ final class ConnectionUITests: XCTestCase {
     func testCancelClosesTheSheetAndLeavesNoStaleError() {
         let app = launch()
         openLogin(app, address: "127.0.0.1:1")
-        app.buttons["Cancel"].tap()
-        XCTAssertTrue(app.textFields["address-field"].waitForExistence(timeout: 5))
+        app.dismissSheet()
+        app.waitForList(timeout: 5)
         XCTAssertFalse(app.secureTextFields["login-password"].exists)
-        XCTAssertFalse(app.alerts.firstMatch.exists, "cancelling must not leave an error alert")
+        XCTAssertFalse(app.element("dialog").exists, "cancelling must not leave an error")
     }
 }

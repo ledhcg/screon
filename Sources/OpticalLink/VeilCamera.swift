@@ -16,7 +16,7 @@ struct VeilCamera {
     var perspective = 0.0
     var blur = 1.1
     var gain: Float = 1
-    var ambient = SIMD3<Float>(0.002, 0.004, 0.005)
+    var ambient = SIMD3<Float>(0.0024, 0.0024, 0.0027) // the background of an orb, 080809
     var saturation: Float = 1
     var noise: Float = 0.02
     var balance = SIMD3<Float>(1, 1, 1)

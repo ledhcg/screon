@@ -5,7 +5,7 @@ import UIKit
 extension CursorStyle {
     var title: LocalizedStringKey {
         switch self {
-        case .mac: "Mac cursor"
+        case .mac: "Mac pointer"
         case .filledArrow: "Arrow"
         case .outlinedArrow: "Outlined arrow"
         case .filledArrowRays: "Arrow with click rays"
@@ -14,29 +14,6 @@ extension CursorStyle {
         case .outlinedArrowDottedRing: "Outlined arrow with dotted ring"
         }
     }
-
-    /// The menu preview: Screon's arrows as template images (tinted like the item's text), the Mac cursor as its system symbol.
-    @MainActor var menuIcon: Image {
-        guard let image = Self.menuImages[self] else { return Image(systemName: "cursorarrow") }
-        return Image(uiImage: image)
-    }
-
-    @MainActor private static let menuImages: [CursorStyle: UIImage] = {
-        var images: [CursorStyle: UIImage] = [:]
-        for style in allCases {
-            guard let artwork = style.artwork(.template, scale: 3) else { continue }
-            let data = Data(artwork.bgra) as CFData
-            guard let provider = CGDataProvider(data: data),
-                  let cgImage = CGImage(
-                      width: artwork.width, height: artwork.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: artwork.width * 4,
-                      space: CGColorSpaceCreateDeviceRGB(),
-                      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
-                      provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
-                  ) else { continue }
-            images[style] = UIImage(cgImage: cgImage, scale: 3, orientation: .up).withRenderingMode(.alwaysTemplate)
-        }
-        return images
-    }()
 }
 
 /// The pointer style chosen in the session menu, shared by Screen Sharing sessions and App Mode windows.

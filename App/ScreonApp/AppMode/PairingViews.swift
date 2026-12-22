@@ -1,4 +1,5 @@
 import ConnectionKit
+import DesignKit
 import SwiftUI
 import UIKit
 
@@ -81,6 +82,7 @@ struct AppModePairingView: View {
     @State private var usesCamera = true
     @State private var host = ""
     @State private var port = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(computer: SavedConnection, model: ConnectionsModel, onDone: @escaping () -> Void) {
         self.computer = computer
@@ -110,116 +112,134 @@ struct AppModePairingView: View {
             )) { outcome in
                 if case .withoutCamera? = outcome { usesCamera = false } else { onDone() }
             }
-            .interactiveDismissDisabled()
         } else {
             digitsForm
         }
     }
 
     private var digitsForm: some View {
-        NavigationStack {
-            Form {
-                switch flow.step {
-                case .choose: chooser
-                case .working: working
-                case .confirmCode(let code): confirm(code)
-                case .failed(let message): failure(message)
-                }
+        VStack(spacing: 0) {
+            ScreenHeader(Text("Set up App Mode"), style: .title) {
+                Button {
+                    flow.cancel()
+                    onDone()
+                } label: { IconView(.close, size: 18, isBold: true) }
+                    .buttonStyle(RoundStyle())
+                    .accessibilityLabel("Cancel")
             }
-            .navigationTitle("Set up App Mode")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        flow.cancel()
-                        onDone()
+            .containerCornerOffset(.leading, sizeToFit: true)
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            ScrollView {
+                ZStack {
+                    switch flow.step {
+                    case .choose: chooser.transition(.opacity)
+                    case .working: working.transition(.opacity)
+                    case .confirmCode(let code): confirm(code).transition(.opacity)
+                    case .failed(let message): failure(message).transition(.opacity)
                     }
                 }
+                .padding(20)
+                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity)
+                .animation(Motion.when(reduceMotion, Motion.surface), value: flow.step)
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .interactiveDismissDisabled(flow.step == .working)
+        .background { Paint.canvas.color.ignoresSafeArea() }
+        .hostsOverlays()
+        // One flow with the scanner before it, which is dark around the orb.
+        .alwaysDark()
+        .preferredColorScheme(.dark)
     }
 
     // MARK: Steps
 
-    @ViewBuilder private var chooser: some View {
-        Section {
-            Text("Open Screon on “\(computer.name)”, choose Pair a Device, then No camera?. Type the address and port it shows.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-        Section {
-            TextField("Mac address", text: $host)
+    private var portNumber: UInt16? { UInt16(port.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil } }
+    private var address: String { host.trimmingCharacters(in: .whitespaces) }
+
+    private var chooser: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            // Where the address and the port are found: nothing on this screen can be filled in without it.
+            Text("In Screon on “\(computer.name)”, choose Pair a device, then No camera?")
+                .type(.body, .inkSoft)
+                .fixedSize(horizontal: false, vertical: true)
+            Field("Mac address", text: $host, icon: .network)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
                 .accessibilityIdentifier("pairing-host")
-            TextField("Port", text: $port)
+            Field("Port", text: $port, icon: .digits)
                 .keyboardType(.numberPad)
                 .accessibilityIdentifier("pairing-port")
-            Button("Show code") {
-                if let number = UInt16(port.trimmingCharacters(in: .whitespaces)), number > 0 {
-                    flow.pairWithCode(host: host.trimmingCharacters(in: .whitespaces), port: number)
+            VStack(spacing: 8) {
+                Button("Show code") {
+                    if let portNumber { flow.pairWithCode(host: address, port: portNumber) }
                 }
+                .buttonStyle(ActionStyle(.primary, isWide: true))
+                .disabled(address.isEmpty || portNumber == nil)
+                Button("Scan the orb instead") { usesCamera = true }
+                    .buttonStyle(ActionStyle(.plain, isWide: true))
             }
-            .disabled(host.trimmingCharacters(in: .whitespaces).isEmpty || UInt16(port.trimmingCharacters(in: .whitespaces)) == nil)
-        } footer: {
-            Text("Both devices then show six digits to compare.")
-        }
-        Section {
-            Button("Scan the orb instead", systemImage: "viewfinder") { usesCamera = true }
         }
     }
 
     private var working: some View {
-        Section {
-            HStack(spacing: 12) {
-                ProgressView()
-                Text("Waiting for approval on the Mac…")
-            }
-            .accessibilityIdentifier("pairing-working")
-        } footer: {
-            Text("Approve this device on the Mac with Touch ID or the account password.")
+        VStack(spacing: 20) {
+            Spinner(size: 40).foregroundStyle(Paint.accent.color)
+            Text("Waiting for approval on the Mac…").type(.title).multilineTextAlignment(.center)
         }
+        .padding(.vertical, 60)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("pairing-working")
     }
 
     private func confirm(_ code: String) -> some View {
-        Section {
-            Text(code)
-                .font(.system(size: 44, weight: .semibold, design: .monospaced))
+        VStack(spacing: 20) {
+            Text("Compare with the Mac").type(.title).accessibilityAddTraits(.isHeader)
+            Text(verbatim: code)
+                .type(.display)
+                .monospacedDigit()
+                .tracking(4)
+                .lineLimit(1)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2) // the six digits stay on one line
+                .padding(.vertical, 24)
                 .frame(maxWidth: .infinity)
+                .card()
+                .arrives()
                 .accessibilityIdentifier("pairing-code")
-            Button("The codes match") { flow.answerCode(matches: true) }
-                .buttonStyle(.borderedProminent)
-                .tapHaptic()
-                .accessibilityIdentifier("pairing-match")
-            Button("They are different", role: .destructive) { flow.answerCode(matches: false) }
-        } header: {
-            Text("Compare with the Mac")
-        } footer: {
-            Text("Pair only if the Mac shows exactly the same six digits.")
+            Text("Pair only if the Mac shows exactly the same six digits.").type(.body, .inkSoft).multilineTextAlignment(.center)
+            VStack(spacing: 8) {
+                Button("The codes match") { flow.answerCode(matches: true) }
+                    .buttonStyle(ActionStyle(.primary, isWide: true))
+                    .accessibilityIdentifier("pairing-match")
+                Button("They are different") { flow.answerCode(matches: false) }
+                    .buttonStyle(ActionStyle(.quiet, isWide: true))
+            }
         }
     }
 
     private func failure(_ message: String) -> some View {
-        Section {
-            Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                .accessibilityIdentifier("pairing-error")
-            Button("Try again") { flow.backToStart() }
+        EmptyState("Pairing didn't finish", icon: .alert, message: Text(verbatim: message)) {
+            Button("Try again") { flow.backToStart() }.buttonStyle(ActionStyle())
         }
+        .accessibilityIdentifier("pairing-error")
+        .frame(maxWidth: .infinity)
     }
 }
 
-/// Presents the App Mode pairing sheet for a computer (iOS 26 and later; on older systems the sheet never appears).
+/// Presents the App Mode pairing for a computer (iOS 26 and later; on older systems it never appears). Over the whole screen, because it
+/// begins with the camera.
 struct AppModePairingSheet: ViewModifier {
     @Binding var computer: SavedConnection?
     let model: ConnectionsModel
 
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
-            content.sheet(item: $computer) { computer in
+            content.fullScreenCover(item: $computer) { computer in
                 AppModePairingView(computer: computer, model: model) { self.computer = nil }
-                    .presentationSizing(.form)
             }
         } else {
             content

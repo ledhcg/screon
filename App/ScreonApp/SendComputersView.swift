@@ -1,4 +1,5 @@
 import ConnectionKit
+import DesignKit
 import HaloDisplay
 import LinkKit
 import LocalAuthentication
@@ -23,30 +24,28 @@ struct SendComputersView: View {
     @State private var stage: Stage = .choosing
     @State private var includePasswords = false
     @State private var host: LinkHost?
-    /// Raw value of the orb's palette; -1 gives every code new colours.
-    @AppStorage("orbPalette") private var paletteChoice = -1
 
     private var sendable: [SavedConnection] { model.saved.filter { !$0.isLinked } }
     private var linkedCount: Int { model.saved.count - sendable.count }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                // One branch for all three moments: the same view keeps its particles from the code to the check mark.
-                switch stage {
-                case .choosing: chooser
-                case .showing, .engaged, .sent: orbScreen
-                case .failed(let reason): result(systemImage: "exclamationmark.triangle.fill", tint: .orange, title: reason)
-                }
-            }
-            .navigationTitle("Send to Another Device")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(isOver ? "Done" : "Cancel") { dismiss() }
-                }
+        VStack(spacing: 0) {
+            ScreenHeader(Text("Send computers"), style: .title) {
+                Button { dismiss() } label: { IconView(.close) }.buttonStyle(RoundStyle()).accessibilityLabel(isOver ? "Done" : "Cancel")
+            } trailing: { EmptyView() }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+            // One branch for all three moments: the same view keeps its particles from the code to the check mark.
+            switch stage {
+            case .choosing: chooser
+            case .showing, .engaged, .sent: orbScreen
+            case .failed(let reason): failure(reason)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Paint.night.color.ignoresSafeArea())
+        .alwaysDark()
+        .preferredColorScheme(.dark)
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             let host = host
@@ -64,25 +63,24 @@ struct SendComputersView: View {
     // MARK: Screens
 
     private var chooser: some View {
-        Form {
-            Section {
-                LabeledContent("Computers to send", value: "\(sendable.count)")
-                Toggle("Include passwords", isOn: $includePasswords)
-            } footer: {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Passwords leave this device only if you turn this on, and only over the encrypted connection to the device that scans the orb. They are stored in its Keychain.")
-                    if linkedCount > 0 {
-                        Text("Macs paired by orb are not sent. Scan each Mac's orb on the other device instead.")
-                    }
+        ScrollView {
+            VStack(spacing: 24) {
+                Panel {
+                    ForEach(sendable) { computer in Row(Text(verbatim: computer.name), icon: .computer, detail: Text(verbatim: computer.detail)) { EmptyView() } }
                 }
+                .arrives(0)
+                Panel { SwitchRow("Include passwords", icon: .key, isOn: $includePasswords) }.arrives(1)
+                if linkedCount > 0 {
+                    // Otherwise someone would look for them on the other device.
+                    Text("Macs paired by orb stay on this device.").type(.caption, .inkSoft)
+                }
+                Button("Show orb") { Task { await begin() } }.buttonStyle(ActionStyle(isWide: true)).disabled(sendable.isEmpty).arrives(2)
             }
-            Section {
-                Button("Show Orb") { Task { await begin() } }
-                    .disabled(sendable.isEmpty)
-            } footer: {
-                if sendable.isEmpty { Text("There are no saved computers to send yet.") }
-            }
+            .padding(20)
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
         }
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     /// A single call, whatever the stage: a `switch` here would give each stage a view of its own and the orb would jump.
@@ -110,59 +108,24 @@ struct SendComputersView: View {
                 .padding(.horizontal, 12)
             Group {
                 switch phase {
-                case .waiting: Text("On the other device, open Screon and tap Scan an Orb.")
+                case .waiting: Text("Scan this orb with the other device")
                 case .engaged: Text("Sending…")
                 case .completed: Text("\(count) computers sent")
                 }
             }
-                .font(.headline)
-                .multilineTextAlignment(.center)
-            Text("Keep this screen facing the other device's camera.")
-                .opacity(phase == .completed ? 0 : 1)
-                .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.65))
-                .multilineTextAlignment(.center)
-            if phase == .waiting {
-                OrbPalettePicker(selection: Binding(get: { palette }, set: { choose($0) })) { Self.title(of: $0) }
-                    .sensoryFeedback(.selection, trigger: paletteChoice)
-            }
+            .type(.title)
+            .multilineTextAlignment(.center)
             Spacer(minLength: 0)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .foregroundStyle(.white)
-        .background(Color(red: 0.008, green: 0.035, blue: 0.043).ignoresSafeArea())
-        .toolbarColorScheme(.dark, for: .navigationBar)
     }
 
-    private func result(systemImage: String, tint: Color, title: String) -> some View {
-        ContentUnavailableView {
-            Label(title, systemImage: systemImage).foregroundStyle(tint, .primary)
+    private func failure(_ reason: String) -> some View {
+        EmptyState("Couldn't send", icon: .alert, message: Text(verbatim: reason)) {
+            Button("Try again") { stage = .choosing }.buttonStyle(ActionStyle())
         }
-    }
-
-    // MARK: Colour
-
-    private var palette: OrbPalette? { OrbPalette(rawValue: paletteChoice) }
-
-    private func choose(_ palette: OrbPalette?) {
-        paletteChoice = palette?.rawValue ?? -1
-        Task {
-            await host?.setPalette(palette)
-            await host?.refreshCode()
-        }
-    }
-
-    private static func title(of palette: OrbPalette?) -> String {
-        switch palette {
-        case nil: String(localized: "New colour with every code")
-        case .glacierGold?: String(localized: "Glacier Gold")
-        case .aurora?: String(localized: "Aurora")
-        case .ember?: String(localized: "Ember")
-        case .moonstone?: String(localized: "Moonstone")
-        case .nebula?: String(localized: "Nebula")
-        case .jade?: String(localized: "Jade")
-        }
+        .frame(maxHeight: .infinity)
     }
 
     // MARK: Flow
@@ -180,7 +143,6 @@ struct SendComputersView: View {
                 trust: MemoryTrustStore(), advertiseStableName: false
             ))
             self.host = host
-            await host.setPalette(palette)
             try await host.start()
             try await host.beginPairing()
         } catch {

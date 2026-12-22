@@ -19,30 +19,3 @@ enum AppModePreferences {
         UserDefaults.standard.string(forKey: closeShortcutKey).flatMap(CloseShortcutPolicy.init(rawValue:)) ?? .closeIPadWindow
     }
 }
-
-extension AppOpenStyle {
-    var title: String {
-        switch self {
-        case .separateWindows: String(localized: "Separate windows")
-        case .tabs: String(localized: "Tabs in one window")
-        }
-    }
-}
-
-extension NewWindowPolicy {
-    var title: String {
-        switch self {
-        case .autoOpen: String(localized: "Open in a new window")
-        case .badge: String(localized: "Only show a badge")
-        }
-    }
-}
-
-extension CloseShortcutPolicy {
-    var title: String {
-        switch self {
-        case .closeIPadWindow: String(localized: "Closes the iPad window")
-        case .sendToMac: String(localized: "Is sent to the Mac")
-        }
-    }
-}

@@ -42,6 +42,8 @@ targets:
         product: LinkKit
       - package: Screon
         product: HaloDisplay
+      - package: Screon
+        product: DesignKit
     entitlements:
       path: ScreonHelper/ScreonHelper.entitlements
     info:

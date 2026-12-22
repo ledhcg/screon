@@ -1,4 +1,5 @@
 import AppKit
+import DesignKit
 import SwiftUI
 
 @main
@@ -10,7 +11,7 @@ struct ScreonHelperApp: App {
         MenuBarExtra {
             MenuView(model: model)
         } label: {
-            Image(systemName: model.menuBarSymbol)
+            Image(nsImage: model.menuBarImage)
                 .accessibilityLabel(Text("Screon"))
         }
         .menuBarExtraStyle(.window)

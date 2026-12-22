@@ -77,8 +77,6 @@ public actor LinkHost {
     private var pairing: ActivePairing?
     private var generation: UInt64 = 0
     private var isPairingMode = false
-    /// The colours to show codes in; nil gives every code other colours than the one before.
-    private var palette: OrbPalette?
     private var lastPalette: OrbPalette?
     private var pending = 0
     private var expiry: Task<Void, Never>?
@@ -110,11 +108,6 @@ public actor LinkHost {
             await endPairing()
             throw error
         }
-    }
-
-    /// Sets the colours for codes from now on. The code on show keeps its own until `refreshCode()`.
-    public func setPalette(_ palette: OrbPalette?) {
-        self.palette = palette
     }
 
     /// Replaces the code on show right away. Does nothing while a device is using it, or when no code is on offer.
@@ -188,7 +181,7 @@ public actor LinkHost {
         generation += 1
         let current = generation
         let responder = try PairingResponder(identity: configuration.identity, name: configuration.name)
-        let next = try palette ?? otherPalette()
+        let next = try otherPalette()
         lastPalette = next
         let rendezvous = PairingMessage.rendezvous(try SecureRandom.bytes(PairingMessage.rendezvousLength), wearing: next)
         let message = try PairingMessage(
@@ -225,7 +218,7 @@ public actor LinkHost {
         }
     }
 
-    /// Any palette but the last one, so that a refreshed code is seen to be a new one.
+    /// Chance picks the colours of a code: any but the last ones, so that a refreshed code is seen to be a new one.
     private func otherPalette() throws -> OrbPalette {
         let choices = OrbPalette.allCases.filter { $0 != lastPalette }
         return choices[Int(try SecureRandom.bytes(1).first ?? 0) % choices.count]

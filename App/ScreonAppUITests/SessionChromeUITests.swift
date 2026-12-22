@@ -10,12 +10,16 @@ final class SessionChromeUITests: XCTestCase {
     /// Follows the exact path a user takes: type the address, fill in name and password, press Connect.
     private func connect() -> XCUIApplication {
         let app = XCUIApplication()
+        // A phone starts with the toolbar collapsed and an iPad with the sidebar: these tests are about the whole toolbar.
+        app.launchEnvironment = [
+            "RFB_TOOLBAR_COLLAPSED": "0", "RFB_SIDEBAR": "hidden",
+            // Passwords in memory: an unsigned build has no Keychain.
+            "SCREON_STORE_NAME": "session-\(UUID().uuidString).json", "SCREON_NO_BROWSER": "1",
+        ]
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let field = app.textFields["address-field"]
-        XCTAssertTrue(field.waitForExistence(timeout: 15))
-        field.tap()
-        field.typeText("\(TestServer.host):5959\n") // no username: the fake server offers only "None", and an account login is never downgraded
+        app.waitForList()
+        app.openAddress().typeText("\(TestServer.host):5959\n") // no username: the fake server offers only "None", and an account login is never downgraded
         XCTAssertTrue(app.secureTextFields["login-password"].waitForExistence(timeout: 10))
         typeIntoPassword(app, "unused-password\n") // the fake server does no authentication
         XCTAssertTrue(app.buttons["Keyboard"].waitForExistence(timeout: 30), "could not enter the session:\n\(app.debugDescription)")
@@ -67,7 +71,7 @@ final class SessionChromeUITests: XCTestCase {
         let app = connect()
         app.buttons["Options"].tap()
         app.buttons["Disconnect"].tap()
-        XCTAssertTrue(app.textFields["address-field"].waitForExistence(timeout: 10))
+        app.waitForList(timeout: 10)
     }
 
     /// Every session starts from the default configuration: view-only mode from the previous session must not leak into the next one.
@@ -77,12 +81,10 @@ final class SessionChromeUITests: XCTestCase {
         XCTAssertTrue(statusButton(app, containing: "View only").waitForExistence(timeout: 5))
         app.buttons["Options"].tap()
         app.buttons["Disconnect"].tap()
-        XCTAssertTrue(app.textFields["address-field"].waitForExistence(timeout: 10))
+        app.waitForList(timeout: 10)
 
         // Reconnect with the computer just saved (password in the Keychain; an unsigned simulator cannot save it, in which case use the manual typing path).
-        let field = app.textFields["address-field"]
-        field.tap()
-        field.typeText("\(TestServer.host):5959\n") // no username: the fake server offers only "None", and an account login is never downgraded
+        app.openAddress().typeText("\(TestServer.host):5959\n") // no username: the fake server offers only "None", and an account login is never downgraded
         XCTAssertTrue(app.secureTextFields["login-password"].waitForExistence(timeout: 10))
         typeIntoPassword(app, "x\n")
         XCTAssertTrue(app.buttons["Keyboard"].waitForExistence(timeout: 30))
@@ -215,7 +217,7 @@ final class QualityUITests: XCTestCase {
         app.terminate()
 
         (app, _) = launch(suite: suite) // same suite: reads back the saved mode (no reconnect because it is the same 32-bit)
-        app.buttons["Options"].tap()
+        app.openOption("Picture quality")
         app.buttons["Picture quality"].tap()
         XCTAssertTrue(app.buttons["Best performance"].waitForExistence(timeout: 5))
     }

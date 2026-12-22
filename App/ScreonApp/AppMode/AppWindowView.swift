@@ -1,3 +1,4 @@
+import DesignKit
 import InputKit
 import LinkProtocol
 import MetalKit
@@ -1023,15 +1024,15 @@ final class FileTransfersHUD: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        // The same card as the SwiftUI ones (`Theme.chromeCard`): dark, near opaque, hairline edge, continuous 18-point corners.
+        // The same card as the SwiftUI ones (`dock`): solid, dark in any theme, a visible edge, continuous corners.
         overrideUserInterfaceStyle = .dark
         let card = UIView()
         card.translatesAutoresizingMaskIntoConstraints = false
-        card.backgroundColor = UIColor(Theme.chromeBar)
-        card.layer.cornerRadius = Theme.Radius.card
+        card.backgroundColor = Paint.surface.chrome
+        card.layer.cornerRadius = Metrics.Radius.card
         card.layer.cornerCurve = .continuous
         card.layer.borderWidth = 1
-        card.layer.borderColor = UIColor(Theme.hairline).cgColor
+        card.layer.borderColor = Paint.rim.chrome.cgColor
         card.clipsToBounds = true
         addSubview(card)
         stack.axis = .vertical
@@ -1058,27 +1059,26 @@ final class FileTransfersHUD: UIView {
         isHidden = items.isEmpty
         for item in items {
             let label = UILabel()
-            label.font = .preferredFont(forTextStyle: .subheadline)
+            label.font = .preferredFont(forTextStyle: .footnote)
             label.adjustsFontForContentSizeCategory = true
             label.numberOfLines = 2
             label.text = Self.text(for: item)
-            label.textColor = Self.isFailure(item) ? UIColor(Theme.destructive) : UIColor(Theme.onChrome)
+            label.textColor = (Self.isFailure(item) ? Paint.danger : .ink).chrome
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            label.setContentHuggingPriority(.fittingSizeLevel, for: .horizontal) // the bars and buttons line up at the end
 
             let row = UIStackView(arrangedSubviews: [label])
             row.axis = .horizontal
             row.spacing = 10
             row.alignment = .center
             if !item.isFinished {
-                let progress = UIProgressView(progressViewStyle: .default)
-                progress.progress = Float(item.fraction)
+                let progress = ChromeProgress()
+                progress.fraction = Double(item.fraction)
                 progress.widthAnchor.constraint(equalToConstant: 90).isActive = true
-                var configuration = UIButton.Configuration.plain()
-                configuration.image = UIImage(systemName: "xmark.circle.fill")
-                configuration.baseForegroundColor = UIColor(Theme.onChromeSecondary) // monochrome like every icon of the chrome
-                let button = UIButton(configuration: configuration, primaryAction: UIAction { _ in cancel(item.id) })
+                let button = ChromeIconButton(.close) { cancel(item.id) }
                 button.accessibilityLabel = String(localized: "Cancel")
                 button.accessibilityIdentifier = "cancel-transfer"
+                button.setContentHuggingPriority(.required, for: .horizontal)
                 row.addArrangedSubview(progress)
                 row.addArrangedSubview(button)
             }

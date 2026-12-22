@@ -618,3 +618,21 @@ window with Touch ID in the merged app; App Mode sessions and Screen Sharing ses
 Not yet verified: **a real camera pointed at a real screen** (colour moiré, exposure, auto white balance), the new camera settings (60 pictures a
 second, short exposure, no HDR) on a device, and whether people notice the
 code on a wide-gamut or 120 Hz display. The software camera is a model, not a measurement.
+
+## A look of its own (2026-12-22)
+
+| Verified | Evidence |
+|---|---|
+| Every pair of colours can be read: text 4.5:1 or more, edges of controls 3:1, more with Increase Contrast, in both themes | `PaintTests` |
+| No system control, SF Symbol, raw colour, material or fixed font size in the views of either app | `DesignRulesTests` |
+| The orb is the same: globe, motion, six palettes, success animation | `OrbFrozenTests` (sums over all stars, fixed before the change) |
+| Every code brings its own colours, never the same twice in a row, and all six come up | `LinkHostTests.everyCodeWearsColoursOfItsOwn` |
+| All 82 icons parse and stay inside their grid; bad path data is refused | `IconTests` |
+| Every grey is neutral; only states have a colour | `PaintTests.everythingButAStateIsNeutral` |
+| The computer list, sign-in, settings, editing, deleting, session toolbar, options, view-only, quality and display modes work with the new controls | UI tests on an iPhone simulator (iOS 27), 33 passed; the list, sidebar and the main screens on an 11" iPad simulator |
+| Touch, typing and keys still reach the server exactly; App Mode still opens a window, sends input and menus | `run_input_test.sh`: ALL MATCH; `run_appmode_test.sh`; `verify_sidebar.py`: ALL MATCH |
+| An orb on the new neutral background (`080809`) is read as before: 201 of 204 simulated scans, none wrong; the three misses are in the scene with every trouble at once | `Tools/orb-benchmark/run.sh 12` |
+| Looked at: iPhone and iPad in light and dark; the pages, menu, approval and pairing windows of the Mac app, drawn offscreen with made-up data | screenshots, not kept |
+
+Not yet verified: the new look on a real iPhone or iPad, and on a real Mac beyond the Overview page; VoiceOver, Increase Contrast and Reduce Motion on a device; Vietnamese in the iOS app (it ships in English only);
+the opening of the scanner with a real camera; the menu bar panel of the real Mac app and its idle cost.

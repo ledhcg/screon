@@ -1,28 +1,28 @@
 import ConnectionKit
+import DesignKit
 import SessionKit
 import SwiftUI
 import UIKit
 
-/// The computer picker, in the style of Screen Sharing: an address field ("Connect to server"), the list of saved computers,
-/// and computers found on the network. Tapping a computer connects (or asks for name and password in a dialog); there is no long form.
+/// The computers: saved ones first, then those found on the network and on the user's tailnet. A phone shows cards; from 760 pt on the list is
+/// a sidebar and the chosen computer fills the rest.
 struct ConnectionView: View {
     let controller: SessionController
     let model: ConnectionsModel
+    /// Shown over App Mode on an iPhone: closes the cover.
+    var onClose: (() -> Void)?
 
     @State private var browser = ServiceBrowser()
-    @State private var address = ""
-    @State private var addressError: String?
     /// The login dialog currently open, if any.
     @State private var login: LoginRequest?
     /// Name of the computer being connected to, shown on the waiting screen.
     @State private var connectingName = ""
     /// Saved computer just connected with its saved password, so on failure we can offer to re-enter the password.
     @State private var lastSaved: SavedConnection?
+    @State private var isAdding = false
     @State private var isScanning = false
     @State private var isSending = false
-    /// What the last scan brought in, shown once.
-    @State private var scanNotice: String?
-    @FocusState private var addressFocused: Bool
+    @State private var showsSettings = false
     @Environment(\.openWindow) private var openWindow
     /// The computer whose App Mode pairing sheet is open.
     @State private var pairingFor: SavedConnection?
@@ -30,11 +30,16 @@ struct ConnectionView: View {
     @State private var streamingFor: SavedConnection?
     /// iPhone: the computer whose App Mode is open in this scene (iPhone has one scene, so windows cannot open beside it).
     @State private var phoneAppMode: SavedConnection?
-    @State private var showsNetworkSettings = false
-    /// The saved computer the user asked to delete: nothing is deleted until the alert is confirmed.
+    @State private var editing: SavedConnection?
+    /// The saved computer the user asked to delete: nothing is deleted until the question is answered.
     @State private var deleting: SavedConnection?
+    /// The computer shown beside the list on a wide screen.
+    @State private var chosenID: ComputerRow.ID?
     /// Which computers answer on their Screen Sharing port (and so are available even when Bonjour cannot see them, as over Tailscale).
     @State private var reachability = ReachabilityMonitor()
+    @State private var overlays: Overlays?
+    @AppStorage(ThemeChoice.key) private var theme = ThemeChoice.system.rawValue
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let tailnet = TailnetDirectory.shared
     private let network = NetworkMonitor.shared
 
@@ -53,277 +58,267 @@ struct ConnectionView: View {
         return nil
     }
 
+    private var isConnecting: Bool { controller.state == .connecting }
+
     var body: some View {
-        NavigationStack {
-            List {
-                addressSection
-                if !sections.saved.isEmpty {
-                    Section("Saved computers") {
-                        ForEach(sections.saved) { row in
-                            computerRow(row)
-                                .swipeActions(allowsFullSwipe: false) { // a swipe all the way must not delete without the alert
-                                    if case .saved(let connection) = row.source {
-                                        Button("Delete", role: .destructive) { deleting = connection }
-                                    }
-                                }
-                                .contextMenu { contextMenu(for: row) }
-                        }
-                    }
+        GeometryReader { proxy in
+            let isWide = proxy.size.width >= 760 && !sections.isEmpty // nothing to choose from: one screen, not two
+            HStack(spacing: 0) {
+                list(isWide: isWide).frame(width: isWide ? 348 : nil)
+                if isWide {
+                    Rectangle().fill(.paint(.line)).frame(width: 1).ignoresSafeArea()
+                    detail
                 }
-                nearbySection
-                tailnetSection
-                if sections.isEmpty { helpSection }
-                if let saveError = model.lastError {
-                    Section { Text("Couldn't save: \(saveError)").foregroundStyle(.red) }
-                }
-            }
-            .navigationTitle("Screon")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Network", systemImage: "network") { showsNetworkSettings = true }
-                        .tint(.primary) // icon-only controls are monochrome
-                        .accessibilityIdentifier("network-settings")
-                }
-                if UIDevice.current.userInterfaceIdiom == .pad {
-                    ToolbarItem(placement: .topBarTrailing) { AppPointerMenu().tint(.primary) }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        Button("Scan an Orb", systemImage: "viewfinder") { isScanning = true }
-                        Button("Send to Another Device", systemImage: "arrow.up.forward.circle") { isSending = true }
-                    } label: {
-                        Image(systemName: "plus.viewfinder").tint(.primary)
-                    }
-                    .accessibilityLabel("Pair or transfer")
-                    .accessibilityIdentifier("link-menu")
-                }
-            }
-            .fullScreenCover(isPresented: $isScanning) {
-                ScanView(model: model) { outcome in
-                    isScanning = false
-                    switch outcome {
-                    case .pairedMac(let publicKey, let name)?:
-                        // Paired, but Screen Sharing still wants a Mac account: ask for it now, through the new tunnel.
-                        lastSaved = nil
-                        login = LoginRequest(target: .helper(publicKey: publicKey, name: name), name: name, username: "")
-                    case .received(let count)? where count > 0:
-                        scanNotice = String(localized: "\(count) computers added")
-                    default:
-                        break
-                    }
-                }
-            }
-            .sheet(isPresented: $isSending) { SendComputersView(model: model) }
-            .alert(scanNotice ?? "", isPresented: Binding(get: { scanNotice != nil }, set: { if !$0 { scanNotice = nil } })) {
-                Button("OK", role: .cancel) {}
-            }
-            .sheet(isPresented: $showsNetworkSettings) { NetworkSettingsView().presentationSizing(.form) } // a form-sized sheet on iPad, full width on iPhone
-            .modifier(AppModePairingSheet(computer: $pairingFor, model: model))
-            .sheet(item: $streamingFor) { computer in AppModeSettingsView(computer: computer, model: model).presentationSizing(.form) }
-            .modifier(PhoneAppModeCover(computer: $phoneAppMode))
-            .onAppear {
-                browser.start()
-                // Tailscale addresses are probed only while Tailscale is connected here and allowed: otherwise they could not answer.
-                reachability.isProbeAllowed = { target in
-                    let snapshot = NetworkMonitor.shared.snapshot
-                    guard snapshot.isOnline else { return false }
-                    return !TailscaleNetwork.isTailscaleHost(target.host) || (NetworkPreferences.useTailscale && snapshot.usesTailscale)
-                }
-                reachability.setTargets(probeTargets)
-                reachability.start()
-                tailnet.refresh()
-            }
-            .onDisappear {
-                browser.stop()
-                reachability.stop()
-            }
-            .onChange(of: probeTargets) { _, targets in reachability.setTargets(targets) }
-            .onChange(of: network.snapshot) { _, _ in
-                // The network changed (Wi-Fi, mobile data, Tailscale up or down): look again now, not at the next tick.
-                tailnet.refresh(force: true)
-                Task { await reachability.refresh() }
-            }
-            .overlay { if controller.state == .connecting && login == nil { connectingCard } }
-            .sheet(item: $login, onDismiss: { controller.dismissFailure() }) { request in
-                LoginSheet(request: request, controller: controller) { username, password, remember in
-                    connect(request, username: username, password: password, remember: remember)
-                } onCancel: {
-                    controller.disconnect()
-                    login = nil
-                }
-            }
-            .alert(
-                "Delete “\(deleting?.name ?? "")”?",
-                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                presenting: deleting
-            ) { connection in
-                Button("Delete", role: .destructive) { delete(connection) }
-                Button("Cancel", role: .cancel) {}
-            } message: { connection in
-                Text(deleteMessage(for: connection))
-            }
-            .alert("Couldn't connect", isPresented: failureAlertShown) {
-                if let lastSaved {
-                    Button("Re-enter password…") { login = LoginRequest(saved: lastSaved) }
-                }
-                Button("Close", role: .cancel) {}
-            } message: {
-                Text(failureMessage ?? "")
             }
         }
-    }
-
-    // MARK: - Address field
-
-    private var addressSection: some View {
-        Section {
-            HStack(spacing: 10) {
-                Image(systemName: "network").foregroundStyle(.secondary)
-                TextField("Computer name or VNC address", text: $address)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .submitLabel(.go)
-                    .focused($addressFocused)
-                    .onSubmit(connectToAddress)
-                    .accessibilityIdentifier("address-field")
-                if !address.isEmpty {
-                    Button(action: connectToAddress) {
-                        Image(systemName: "arrow.right.circle.fill").font(.title2)
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Connect")
+        .background(Paint.canvas.color.ignoresSafeArea())
+        .overlay { if isConnecting, login == nil { connecting } }
+        .animation(Motion.when(reduceMotion, Motion.surface), value: isConnecting)
+        .panel(isPresented: $isAdding, title: Text("Add a computer")) {
+            AddComputerView(
+                onScan: { isAdding = false; isScanning = true }, onAddress: { isAdding = false; connect(to: $0) },
+                onSend: model.saved.isEmpty ? nil : { isAdding = false; isSending = true })
+        }
+        .panel(isPresented: $showsSettings, title: Text("Settings")) { SettingsView() }
+        .panel(item: $editing, title: { _ in Text("Edit computer") }) { computer in EditComputerView(computer: computer, model: model) { editing = nil } }
+        .panel(item: $streamingFor, title: { _ in Text("Streaming") }) { computer in AppModeSettingsView(computer: computer, model: model) }
+        .modifier(AppModePairingSheet(computer: $pairingFor, model: model))
+        .panel(item: $login, title: { Text(verbatim: $0.name) }, canDismiss: !isConnecting, onDismiss: { controller.dismissFailure() }) { request in
+            LoginView(request: request, controller: controller) { username, password, remember in
+                connect(request, username: username, password: password, remember: remember)
+            } onCancel: {
+                controller.disconnect()
+                login = nil
+            }
+        }
+        .dialog(
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), icon: .trash, paint: .danger,
+            title: Text("Delete “\(deleting?.name ?? "")”?"), message: deleting.map { Text(deleteMessage(for: $0)) },
+            actions: [DialogAction("Delete", .danger) { [deleting] in if let deleting { delete(deleting) } }, DialogAction("Cancel", .quiet)])
+        .dialog(
+            isPresented: Binding(get: { login == nil && failureMessage != nil }, set: { if !$0 { controller.dismissFailure() } }),
+            icon: .weakSignal, paint: .danger, title: Text("Couldn't connect"), message: failureMessage.map { Text(verbatim: $0) }, actions: failureActions)
+        .dialog(
+            isPresented: Binding(get: { model.lastError != nil }, set: { if !$0 { model.lastError = nil } }),
+            icon: .alert, paint: .danger, title: Text("Couldn't save"), message: model.lastError.map { Text(verbatim: $0) }, actions: [DialogAction("OK")])
+        .modifier(KeepsOverlays(overlays: $overlays))
+        .hostsOverlays()
+        .preferredColorScheme(ThemeChoice(rawValue: theme)?.scheme)
+        .fullScreenCover(isPresented: $isScanning) {
+            ScanView(model: model) { outcome in
+                isScanning = false
+                switch outcome {
+                case .pairedMac(let publicKey, let name)?:
+                    // Paired, but Screen Sharing still wants a Mac account: ask for it now, through the new tunnel.
+                    lastSaved = nil
+                    login = LoginRequest(target: .helper(publicKey: publicKey, name: name), name: name, username: "")
+                case .withoutCamera?:
+                    isAdding = true
+                case .received(let count)? where count > 0:
+                    overlays?.say(String(localized: "\(count) computers added"))
+                default:
+                    break
                 }
             }
-        } footer: {
-            if let addressError {
-                Text(addressError).foregroundStyle(.red)
-            } else {
-                Text("Examples: mac-mini.local, 192.168.1.5, or vnc://account@host:5900")
+        }
+        .fullScreenCover(isPresented: $isSending) { SendComputersView(model: model) }
+        .modifier(PhoneAppModeCover(computer: $phoneAppMode))
+        .onAppear {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["SCREON_NO_BROWSER"] != nil { return } // UI tests of the empty screen
+            #endif
+            browser.start()
+            // Tailscale addresses are probed only while Tailscale is connected here and allowed: otherwise they could not answer.
+            reachability.isProbeAllowed = { target in
+                let snapshot = NetworkMonitor.shared.snapshot
+                guard snapshot.isOnline else { return false }
+                return !TailscaleNetwork.isTailscaleHost(target.host) || (NetworkPreferences.useTailscale && snapshot.usesTailscale)
             }
+            reachability.setTargets(probeTargets)
+            reachability.start()
+            tailnet.refresh()
+        }
+        .onDisappear {
+            browser.stop()
+            reachability.stop()
+        }
+        .onChange(of: probeTargets) { _, targets in reachability.setTargets(targets) }
+        .onChange(of: network.snapshot) { _, _ in
+            // The network changed (Wi-Fi, mobile data, Tailscale up or down): look again now, not at the next tick.
+            tailnet.refresh(force: true)
+            Task { await reachability.refresh() }
         }
     }
 
     // MARK: - List
 
-    @ViewBuilder
-    private var nearbySection: some View {
-        if !sections.nearby.isEmpty {
-            Section("On the network") {
-                ForEach(sections.nearby) { computerRow($0) }
-            }
-        } else if browser.hosts.isEmpty, !browser.denied, !sections.saved.isEmpty {
-            // Saved computers exist: just hint lightly that we are searching, without taking space with the help panel.
-            Section("On the network") {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("Searching the network for computers…").foregroundStyle(.secondary)
+    private func list(isWide: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                header
+                if sections.isEmpty {
+                    empty
+                } else {
+                    if !sections.saved.isEmpty { group(nil, sections.saved, isWide: isWide, offset: 0) }
+                    if !sections.nearby.isEmpty { group("Nearby", sections.nearby, isWide: isWide, offset: sections.saved.count) }
+                    tailnetGroup(isWide: isWide)
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 32)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    private var header: some View {
+        ScreenHeader(Text(verbatim: "Screon")) {
+            if let onClose {
+                Button(action: onClose) { IconView(.close) }
+                    .buttonStyle(RoundStyle())
+                    .accessibilityLabel("Done")
+                    .accessibilityIdentifier("desktop-done")
+            }
+        } trailing: {
+            Button { showsSettings = true } label: { IconView(.settings) }
+                .buttonStyle(RoundStyle())
+                .accessibilityLabel("Settings")
+                .accessibilityIdentifier("settings")
+            Button { isAdding = true } label: { IconView(.add) }
+                .buttonStyle(RoundStyle(isSelected: !sections.isEmpty)) // on the empty screen the button in the middle leads
+                .accessibilityLabel("Add a computer")
+                .accessibilityIdentifier("add-computer")
         }
     }
 
-    /// Macs of the user's tailnet, when Tailscale is connected here and a token is saved (see the Network settings).
-    @ViewBuilder
-    private var tailnetSection: some View {
-        let usable = tailnet.hasToken && NetworkPreferences.useTailscale && network.snapshot.usesTailscale
-        if !sections.tailnet.isEmpty || (usable && tailnet.status != .idle) {
-            Section {
-                ForEach(sections.tailnet) { computerRow($0) }
-                switch tailnet.status {
-                case .loading where sections.tailnet.isEmpty:
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("Looking for Macs on your tailnet…").foregroundStyle(.secondary)
+    private func group(_ title: LocalizedStringKey?, _ rows: [ComputerRow], isWide: Bool, offset: Int) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let title { SectionTitle(title) }
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                Group {
+                    if !isWide, !row.isSaved {
+                        // Not one of ours yet: a line is enough.
+                        Button { open(row) } label: {
+                            Row(Text(verbatim: row.name), icon: .computer) { IconView(.add, size: 20).foregroundStyle(.paint(.inkSoft)) }
+                        }
+                        .buttonStyle(PressableStyle())
+                        .card()
+                        .disabled(isConnecting)
+                        .accessibilityLabel(accessibilityDescription(of: row))
+                        .accessibilityIdentifier("computer.\(row.name)")
+                    } else if isWide {
+                        ComputerListItem(row: row, status: status(of: row), isChosen: row.id == chosenRow?.id, label: accessibilityDescription(of: row)) {
+                            withAnimation(Motion.when(reduceMotion, Motion.change)) { chosenID = row.id }
+                        }
+                    } else {
+                        ComputerCard(
+                            row: row, status: status(of: row), label: accessibilityDescription(of: row), appMode: appModeAction(for: row), menu: menu(for: row),
+                            isEnabled: !isConnecting
+                        ) { open(row) }
                     }
-                case .failed(let failure):
-                    Button { showsNetworkSettings = true } label: {
-                        Label(tailnetFailureText(failure), systemImage: "exclamationmark.triangle")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                case .loaded where sections.tailnet.isEmpty:
-                    Text("No Mac of your tailnet answers on Screen Sharing.").font(.subheadline).foregroundStyle(.secondary)
-                default:
-                    EmptyView()
                 }
-            } header: {
-                Text("On Tailscale")
+                .arrives(offset + index)
             }
+        }
+        .animation(Motion.when(reduceMotion, Motion.surface), value: rows.map(\.id))
+    }
+
+    /// Macs of the user's tailnet, when Tailscale is connected here and a token is saved (see Settings).
+    @ViewBuilder
+    private func tailnetGroup(isWide: Bool) -> some View {
+        let usable = tailnet.hasToken && NetworkPreferences.useTailscale && network.snapshot.usesTailscale
+        if !sections.tailnet.isEmpty { group("Tailscale", sections.tailnet, isWide: isWide, offset: sections.saved.count + sections.nearby.count) }
+        if usable, case .failed(let failure) = tailnet.status {
+            Button { showsSettings = true } label: {
+                Row(Text(tailnetFailureText(failure)), icon: .alert, paint: .warning) { IconView(.chevronRight, size: 18).foregroundStyle(.paint(.inkSoft)) }
+            }
+            .buttonStyle(PressableStyle())
+            .card()
         }
     }
 
     private func tailnetFailureText(_ failure: TailscaleAPI.Failure) -> String {
         switch failure {
-        case .unauthorized: String(localized: "Tailscale did not accept the token. Tap to check it.")
-        case .unexpectedResponse: String(localized: "Tailscale answered something unexpected. Tap for the network settings.")
-        case .network: String(localized: "Couldn't reach Tailscale. Tap for the network settings.")
+        case .unauthorized: String(localized: "Tailscale token not accepted")
+        case .unexpectedResponse, .network: String(localized: "Couldn't reach Tailscale")
         }
     }
 
-    /// A computer: its tile and name connect with Screen Sharing; the buttons at the end are quick actions (Screen Sharing, App Mode).
-    private func computerRow(_ row: ComputerRow) -> some View {
-        HStack(spacing: 4) {
-            Button { open(row) } label: {
-                HStack(spacing: 12) {
-                    ComputerTile(size: 40, network: row.network.style, isOnline: row.isOnline)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(row.name).font(.headline).foregroundStyle(.primary)
-                        Text(row.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                        if let note = networkNote(of: row) {
-                            Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                    }
-                    Spacer(minLength: 0)
+    @ViewBuilder private var empty: some View {
+        if browser.denied {
+            EmptyState("Local network is off", icon: .network, message: Text("Screon needs it to find your Mac.")) {
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(ActionStyle())
+                Button("Enter an address") { isAdding = true }.buttonStyle(ActionStyle(.plain))
             }
-            .buttonStyle(HapticPlainStyle()) // keep the button tint from coloring the whole row
-            .disabled(controller.state == .connecting)
-            .accessibilityLabel(accessibilityDescription(of: row))
-            .accessibilityIdentifier("computer.\(row.name)")
-            quickActions(for: row)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 48)
+            .arrives()
+        } else {
+            EmptyState("No computers yet", icon: .computer) {
+                Button("Add a computer") { isAdding = true }.buttonStyle(ActionStyle())
+                HStack(spacing: 10) {
+                    Spinner(size: 16)
+                    Text("Looking for Macs nearby")
+                }
+                .type(.caption, .inkSoft)
+                .padding(.top, 18)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 48)
+            .arrives()
         }
     }
 
-    /// Where the computer is, on a second line: nothing for the local network; "Tailscale" for a tailnet computer, and when Tailscale is
-    /// not connected here, that, so a computer that does not answer is not a mystery.
-    private func networkNote(of row: ComputerRow) -> String? {
-        guard row.network == .tailscale else { return nil }
-        return row.isOnline || network.snapshot.usesTailscale
-            ? NetworkSource.tailscale.title
-            : String(localized: "Tailscale is not connected")
+    // MARK: - One computer
+
+    private var allRows: [ComputerRow] { sections.saved + sections.nearby + sections.tailnet }
+    private var chosenRow: ComputerRow? { allRows.first { $0.id == chosenID } ?? allRows.first }
+
+    @ViewBuilder private var detail: some View {
+        if let row = chosenRow {
+            ComputerDetail(
+                row: row, status: status(of: row), appMode: appModeAction(for: row), isEnabled: !isConnecting, onOpen: { open(row) },
+                onEdit: { editing = saved(row) }, onPassword: { login = saved(row).map(LoginRequest.init(saved:)) },
+                onStreaming: saved(row)?.helper == nil ? nil : { streamingFor = saved(row) }, onPairAgain: pairAgain(row), onDelete: { deleting = saved(row) }
+            )
+            .id(row.id)
+            .transition(.opacity)
+        } else {
+            Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func saved(_ row: ComputerRow) -> SavedConnection? {
+        if case .saved(let connection) = row.source { return connection }
+        return nil
+    }
+
+    private func pairAgain(_ row: ComputerRow) -> (() -> Void)? {
+        guard #available(iOS 26, *), let connection = saved(row), connection.helper != nil else { return nil }
+        return { pairingFor = connection }
+    }
+
+    /// How the computer is, in words: a computer that does not answer over Tailscale says so when Tailscale is what is missing.
+    private func status(of row: ComputerRow) -> ComputerStatus {
+        if row.isOnline { return .available }
+        return row.network == .tailscale && !network.snapshot.usesTailscale ? .noTailscale : .notSeen
     }
 
     private func accessibilityDescription(of row: ComputerRow) -> String {
-        let state = row.isOnline ? String(localized: "available") : String(localized: "not seen")
-        // What a sighted user reads: the name, the network, where it is (with the reason when Tailscale is off), and whether it is there.
-        return [row.name, row.network.title, row.subtitle, networkNote(of: row), state].compactMap { $0 }.joined(separator: ", ")
+        [row.name, row.network.title, row.subtitle, status(of: row).spoken].joined(separator: ", ")
     }
 
-    /// Screen Sharing for any row; App Mode for a saved computer. A computer whose App Mode is not set up gets the same button, and it
-    /// opens the setup instead (the icon says so).
-    @ViewBuilder
-    private func quickActions(for row: ComputerRow) -> some View {
-        Button { open(row) } label: { Image(systemName: "display") }
-            .buttonStyle(QuickActionStyle())
-            .disabled(controller.state == .connecting)
-            .accessibilityLabel(String(localized: "Share the screen of \(row.name)"))
-            .accessibilityIdentifier("screen.\(row.name)")
-        if case .saved(let connection) = row.source, #available(iOS 26, *) {
-            let isSetUp = connection.helper != nil
-            Button { openAppMode(of: connection) } label: {
-                Image(systemName: isSetUp ? "macwindow.on.rectangle" : "macwindow.badge.plus")
-            }
-            .buttonStyle(QuickActionStyle())
-            .accessibilityLabel(isSetUp
-                ? String(localized: "Open App Mode windows of \(row.name)")
-                : String(localized: "Set up App Mode for \(row.name)"))
-            .accessibilityIdentifier("app-mode.\(row.name)")
-        }
+    /// App Mode of a saved computer: its windows when it is set up, else the setup.
+    private func appModeAction(for row: ComputerRow) -> AppModeAction? {
+        guard #available(iOS 26, *), let connection = saved(row) else { return nil }
+        return AppModeAction(isSetUp: connection.helper != nil) { openAppMode(of: connection) }
     }
 
-    /// App Mode of a saved computer: its windows when it is set up, else the setup (pairing) sheet.
     @available(iOS 26, *)
     private func openAppMode(of connection: SavedConnection) {
         guard connection.helper != nil else {
@@ -337,95 +332,63 @@ struct ConnectionView: View {
         }
     }
 
-    @ViewBuilder
-    private func contextMenu(for row: ComputerRow) -> some View {
-        Button("Connect", systemImage: "play") { open(row) }
-        if case .saved(let connection) = row.source {
-            Button("Re-enter password…", systemImage: "key") { login = LoginRequest(saved: connection) }
-            if #available(iOS 26, *) {
-                if connection.helper != nil {
-                    Button("Open App Mode windows", systemImage: "macwindow") { openAppMode(of: connection) }
-                }
-                Button(connection.helper == nil ? "Set up App Mode…" : "Pair App Mode again…", systemImage: "macwindow.badge.plus") {
-                    pairingFor = connection
-                }
-                if connection.helper != nil {
-                    Button("Streaming settings…", systemImage: "slider.horizontal.3") { streamingFor = connection }
-                }
-            }
-            Button("Delete", systemImage: "trash", role: .destructive) { deleting = connection }
+    private func menu(for row: ComputerRow) -> [MenuItem] {
+        guard let connection = saved(row) else { return [] }
+        var items = [
+            MenuItem("Edit", icon: .edit) { editing = connection },
+            MenuItem("Change password", icon: .key) { login = LoginRequest(saved: connection) },
+        ]
+        if #available(iOS 26, *), connection.helper != nil {
+            items.append(MenuItem("Streaming", icon: .sliders) { streamingFor = connection })
+            items.append(MenuItem("Pair App Mode again", icon: .refresh) { pairingFor = connection })
         }
+        items.append(MenuItem("Delete", icon: .trash, isDanger: true) { deleting = connection })
+        return items
     }
 
     /// What deleting really does, so it is not taken for "disconnect": the computer, its password and its App Mode pairing go from
     /// this device, and the Mac keeps listing this device as paired until it is removed there.
-    private func deleteMessage(for connection: SavedConnection) -> String {
+    private func deleteMessage(for connection: SavedConnection) -> LocalizedStringKey {
         connection.helper == nil
-            ? String(localized: "This removes the computer and its saved password from this device.")
-            : String(localized: "This removes the computer, its saved password and its App Mode pairing from this device. The Mac still lists this device as paired: remove it in Screon on the Mac to take that away too.")
-    }
-
-    /// When there is nothing to choose yet: say what to do on the Mac side instead of leaving the screen empty.
-    private var helpSection: some View {
-        Section {
-            VStack(spacing: 10) {
-                Image(systemName: browser.denied ? "lock.shield" : "desktopcomputer")
-                    .font(.system(size: 40))
-                    .foregroundStyle(.secondary)
-                if browser.denied {
-                    Text("Local Network access not granted").font(.headline)
-                    Text("Allow Screon to search the network so it can find Macs automatically, or enter an address above.")
-                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    Button("Open Settings") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tapHaptic()
-                } else {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text("Searching the network for computers…").font(.headline)
-                    }
-                    Text("On the Mac, turn on System Settings › General › Sharing › Screen Sharing. The Mac and this device must be on the same Wi-Fi network.")
-                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-        }
+            ? "Its saved password is deleted too."
+            : "Its password and pairing are deleted too. The Mac still lists this device as paired until you remove it there."
     }
 
     // MARK: - Connecting
 
-    private var connectingCard: some View {
-        VStack(spacing: 14) {
-            ProgressView().controlSize(.large)
-            Text("Connecting to \(connectingName)…").font(.headline).multilineTextAlignment(.center)
-            Button("Cancel") { controller.disconnect() }
-                .buttonStyle(.bordered)
-                .tapHaptic()
+    private var connecting: some View {
+        ZStack {
+            Paint.canvas.color.opacity(0.8).ignoresSafeArea()
+            VStack(spacing: 18) {
+                Spinner(size: 40).foregroundStyle(.paint(.accent))
+                Text("Connecting to \(connectingName)…").type(.heading).multilineTextAlignment(.center)
+                Button("Cancel") { controller.disconnect() }.buttonStyle(ActionStyle(.quiet, isWide: true))
+            }
+            .padding(24)
+            .frame(maxWidth: 300)
+            .floating(Metrics.Radius.sheet)
+            .padding(20)
         }
-        .padding(24)
-        .frame(maxWidth: 300)
-        .foregroundStyle(Theme.onChrome)
-        .chromeCard()
-        .shadow(radius: 20)
         .transition(.opacity)
+        .accessibilityAddTraits(.isModal)
     }
 
-    private var failureAlertShown: Binding<Bool> {
-        Binding(
-            get: { login == nil && failureMessage != nil },
-            set: { shown in
-                if !shown { controller.dismissFailure() }
-            }
-        )
+    private var failureActions: [DialogAction] {
+        guard let lastSaved else { return [DialogAction("OK")] }
+        return [
+            DialogAction("Try again") { reconnect(lastSaved) }, DialogAction("Change password", .quiet) { login = LoginRequest(saved: lastSaved) },
+            DialogAction("Cancel", .plain),
+        ]
+    }
+
+    private func reconnect(_ connection: SavedConnection) {
+        guard let row = allRows.first(where: { saved($0)?.id == connection.id }) else { return }
+        open(row)
     }
 
     // MARK: - Actions
 
     private func open(_ row: ComputerRow) {
-        addressError = nil
         switch row.source {
         case .saved(let connection):
             if let stored = model.password(for: connection) {
@@ -446,20 +409,11 @@ struct ConnectionView: View {
         }
     }
 
-    private func connectToAddress() {
-        switch ConnectionDraft(host: address).validated() {
-        case .failure(.emptyHost):
-            addressError = String(localized: "Enter a computer name or address.")
-        case .failure(.invalidPort):
-            addressError = String(localized: "The port must be a number from 1 to 65535.")
-        case .success(let valid):
-            addressError = nil
-            addressFocused = false
-            let target = SavedConnection.Target.host(valid.host, port: valid.port)
-            let known = model.connection(for: target)
-            lastSaved = nil
-            login = LoginRequest(target: target, name: valid.host, username: valid.username ?? known?.username ?? "")
-        }
+    private func connect(to valid: ConnectionDraft.Validated) {
+        let target = SavedConnection.Target.host(valid.host, port: valid.port)
+        let known = model.connection(for: target)
+        lastSaved = nil
+        login = LoginRequest(target: target, name: valid.host, username: valid.username ?? known?.username ?? "")
     }
 
     /// Connect from the login dialog. Only saves AFTER a successful connection: a mistyped address or password leaves no junk in the list.
@@ -478,6 +432,14 @@ struct ConnectionView: View {
     private func delete(_ connection: SavedConnection) {
         do { try model.delete(connection) } catch { model.lastError = error.localizedDescription }
     }
+}
+
+/// The overlays of the screen, for what happens outside its body (a cover that closed).
+private struct KeepsOverlays: ViewModifier {
+    @Binding var overlays: Overlays?
+    @Environment(\.overlays) private var current
+
+    func body(content: Content) -> some View { content.onAppear { overlays = current } }
 }
 
 /// A computer currently being asked for name and password in the dialog.
@@ -499,129 +461,5 @@ struct LoginRequest: Identifiable {
 
     init(saved: SavedConnection) {
         self.init(target: saved.target, name: saved.name, username: saved.username)
-    }
-}
-
-extension NetworkSource {
-    /// How the design system draws it.
-    var style: NetworkSourceStyle { self == .tailscale ? .tailscale : .lan }
-}
-
-/// The "Enter name and password" dialog, like Screen Sharing's: results (connecting, wrong password…) appear right here,
-/// and the fields stay as they are so you can fix them and retry. On success the computer picker disappears along with this dialog.
-struct LoginSheet: View {
-    let request: LoginRequest
-    let controller: SessionController
-    let onConnect: (_ username: String, _ password: String, _ remember: Bool) -> Void
-    let onCancel: () -> Void
-
-    @State private var username: String
-    @State private var password = ""
-    @State private var remember = true
-    @FocusState private var focus: Field?
-
-    private enum Field { case username, password }
-
-    init(
-        request: LoginRequest,
-        controller: SessionController,
-        onConnect: @escaping (String, String, Bool) -> Void,
-        onCancel: @escaping () -> Void
-    ) {
-        self.request = request
-        self.controller = controller
-        self.onConnect = onConnect
-        self.onCancel = onCancel
-        _username = State(initialValue: request.username)
-    }
-
-    private var isConnecting: Bool { controller.state == .connecting }
-    private var isLinked: Bool {
-        if case .helper = request.target { return true }
-        return false
-    }
-    private var canConnect: Bool { !password.isEmpty && !isConnecting }
-
-    private var failure: String? {
-        if case .failed(let message) = controller.state { return message }
-        return nil
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    VStack(spacing: 10) {
-                        ComputerTile(size: 64, network: (request.network ?? NetworkSource(target: request.target)).style)
-                        Text("Screen sharing with “\(request.name)”")
-                            .font(.headline)
-                            .multilineTextAlignment(.center)
-                        Text("Enter the name and password of a macOS account on this computer.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .listRowBackground(Color.clear)
-                }
-
-                Section {
-                    TextField("Account name", text: $username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .textContentType(.username)
-                        .submitLabel(.next)
-                        .focused($focus, equals: .username)
-                        .onSubmit { focus = .password }
-                        .accessibilityIdentifier("login-username")
-                    SecureField("Password", text: $password)
-                        .textContentType(.password)
-                        .submitLabel(.go)
-                        .focused($focus, equals: .password)
-                        .onSubmit(submit)
-                        .accessibilityIdentifier("login-password")
-                } footer: {
-                    if let failure {
-                        Text(failure).foregroundStyle(.red)
-                    } else if username.isEmpty {
-                        Text("The Mac needs a macOS account name. Leave it empty only if the computer uses a VNC password (weaker than an account login).")
-                    }
-                }
-                .disabled(isConnecting)
-
-                Section {
-                    Toggle("Remember password in Keychain", isOn: $remember)
-                } footer: {
-                    Text("The password stays only in this device's Keychain and is not synced to iCloud.\n\n\(isLinked ? ConnectionSecurityNotice.linkedLoginFooter : ConnectionSecurityNotice.loginFooter)")
-                }
-                .disabled(isConnecting)
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onCancel)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if isConnecting {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text("Connecting…")
-                        }
-                    } else {
-                        Button("Connect", action: submit)
-                            .fontWeight(.semibold)
-                            .disabled(!canConnect)
-                            .accessibilityIdentifier("login-connect")
-                    }
-                }
-            }
-        }
-        .interactiveDismissDisabled(isConnecting)
-        .task { focus = username.isEmpty ? .username : .password }
-    }
-
-    private func submit() {
-        guard canConnect else { return }
-        onConnect(username.trimmingCharacters(in: .whitespaces), password, remember)
     }
 }

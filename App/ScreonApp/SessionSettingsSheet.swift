@@ -1,139 +1,126 @@
+import DesignKit
 import InputKit
 import RemoteDisplay
 import SessionKit
 import SwiftUI
 
-/// The options of a Screen Sharing session as a bottom sheet (the "…" button of the toolbar): icon and title on the left, the current value
-/// on the right, a menu of the other values on tap, and a red Disconnect button at the foot.
-struct SessionSettingsSheet: View {
+/// The options of a Screen Sharing session, in four parts, and the way out.
+struct SessionSettingsView: View {
     let controller: SessionController
-    let name: String
-    @Environment(\.dismiss) private var dismiss
+    /// A narrow window has no room for the sidebar.
+    let hasSidebar: Bool
+    let onClose: () -> Void
+
+    private enum Part: Hashable { case control, picture, gestures, clipboard }
+    @State private var part = Part.control
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        SettingsSheet(
-            title: "Options", destructiveTitle: "Disconnect",
-            destructiveAction: { dismiss(); controller.disconnect() }
-        ) {
-            SettingsGroup(title: "Control") {
-                SettingsMenuRow(
-                    systemImage: "cursorarrow.click.2", title: "Mode",
-                    selection: Binding(get: { controller.isViewOnly }, set: { controller.setViewOnly($0) }),
-                    options: [
-                        SettingsOption(value: false, title: "Take control", systemImage: "cursorarrow.click.2"),
-                        SettingsOption(value: true, title: "View only", systemImage: "eye"),
-                    ])
-                SettingsMenuRow(
-                    systemImage: "hand.point.up.left", title: "Touch style",
-                    selection: Binding(get: { controller.touchMode }, set: { controller.setTouchMode($0) }),
-                    options: [
-                        SettingsOption(value: TouchMode.directTouch, title: "Direct touch", systemImage: "hand.point.up.left"),
-                        SettingsOption(value: TouchMode.trackpad, title: "Trackpad", systemImage: "rectangle.and.hand.point.up.left"),
-                    ])
-                if controller.touchMode == .trackpad {
-                    SettingsToggleRow(
-                        systemImage: "hand.tap", title: "Tap, then drag",
-                        isOn: Binding(get: { controller.tapToDrag }, set: { controller.setTapToDrag($0) }))
-                }
-                SettingsToggleRow(
-                    systemImage: "arrow.up.and.down.and.arrow.left.and.right", title: "Follow the pointer at screen edges",
-                    isOn: Binding(get: { controller.followsPointerAtEdges }, set: { controller.setFollowsPointerAtEdges($0) }))
-            }
-            SettingsGroup(title: "Display") {
-                SettingsMenuRow(
-                    systemImage: "arrow.down.right.and.arrow.up.left", title: "Display",
-                    selection: Binding(get: { controller.displayMode }, set: { controller.setDisplayMode($0) }),
-                    options: [
-                        SettingsOption(value: DisplayMode.fit, title: "Fit to screen", systemImage: "arrow.down.right.and.arrow.up.left"),
-                        SettingsOption(value: DisplayMode.fill, title: "Fill screen", systemImage: "arrow.up.left.and.arrow.down.right"),
-                        SettingsOption(value: DisplayMode.native, title: "Native pixels (1:1)", systemImage: "1.square"),
-                        SettingsOption(value: DisplayMode.device, title: "Match device resolution", systemImage: "rectangle.on.rectangle"),
-                    ])
-                SettingsMenuRow(
-                    systemImage: "sidebar.left", title: "Sidebar",
-                    selection: Binding(get: { controller.sidebarPosition }, set: { controller.setSidebarPosition($0) }),
-                    options: [
-                        SettingsOption(value: SidebarPosition.leading, title: "Sidebar on the left", systemImage: "sidebar.left"),
-                        SettingsOption(value: SidebarPosition.trailing, title: "Sidebar on the right", systemImage: "sidebar.right"),
-                        SettingsOption(value: SidebarPosition.hidden, title: "Hide sidebar", systemImage: "rectangle"),
-                    ])
-                SettingsMenuRow(
-                    systemImage: "wand.and.stars", title: "Picture quality",
-                    selection: Binding(get: { controller.qualityMode }, set: { controller.setQualityMode($0) }),
-                    options: [
-                        SettingsOption(value: QualityMode.adaptive, title: "Automatic", systemImage: "wand.and.stars"),
-                        SettingsOption(value: QualityMode.bestQuality, title: "Best quality", systemImage: "sparkles.tv"),
-                        SettingsOption(value: QualityMode.bestPerformance, title: "Best performance", systemImage: "bolt"),
-                    ])
-                SettingsToggleRow(
-                    systemImage: "gauge.with.dots.needle.33percent", title: "Show stream statistics",
-                    isOn: Binding(get: { controller.isStatsVisible }, set: { controller.setStatsVisible($0) }))
-            }
-            SettingsGroup(title: "Gestures on Mac") {
-                SettingsToggleRow(
-                    systemImage: "hand.draw", title: "Smooth scrolling",
-                    isOn: Binding(get: { controller.smoothScroll }, set: { controller.setSmoothScroll($0) }),
-                    isEnabled: controller.isAppleServer)
-                SettingsMenuRow(
-                    systemImage: "hand.pinch", title: "Pinch and rotate",
-                    selection: Binding(get: { controller.pinchSendsToMac }, set: { controller.setPinchSendsToMac($0) }),
-                    options: [
-                        SettingsOption(value: false, title: "Zoom on iPad"),
-                        SettingsOption(value: true, title: "Send to Mac"),
-                    ],
-                    isEnabled: controller.isAppleServer)
-                if controller.deviceProfile.supportsPencil {
-                    SettingsMenuRow(
-                        systemImage: "applepencil", title: "Pencil double tap",
-                        selection: Binding(get: { controller.pencilDoubleTapAction }, set: { controller.setPencilDoubleTapAction($0) }),
-                        options: [
-                            SettingsOption(value: PencilDoubleTapAction.secondaryClick, title: "Right-click"),
-                            SettingsOption(value: PencilDoubleTapAction.toggleKeyboard, title: "Show/hide keyboard"),
-                            SettingsOption(value: PencilDoubleTapAction.nothing, title: "Do nothing"),
-                        ])
-                    SettingsToggleRow(
-                        systemImage: "hand.draw", title: "Fingers scroll only with pencil",
-                        isOn: Binding(get: { controller.fingersOnlyScrollWithPencil }, set: { controller.setFingersOnlyScrollWithPencil($0) }))
+        VStack(spacing: 20) {
+            Segments($part, parts)
+            Group {
+                switch part {
+                case .control: control
+                case .picture: picture
+                case .gestures: gestures
+                case .clipboard: clipboard
                 }
             }
-            if !controller.isAppleServer {
-                Text("Only available with a Mac (macOS Screen Sharing)")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.onChromeSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.top, -12)
+            .transition(.opacity)
+            Button { onClose(); controller.disconnect() } label: { Text("Disconnect") }
+                .buttonStyle(ActionStyle(.danger, isWide: true))
+        }
+        .animation(Motion.when(reduceMotion, Motion.surface), value: part)
+    }
+
+    /// Gestures of a Mac and of a Pencil: a computer without either has none to set.
+    private var parts: [Option<Part>] {
+        var parts = [Option(Part.control, "Control"), Option(.picture, "Picture")]
+        if controller.isAppleServer || controller.deviceProfile.supportsPencil { parts.append(Option(.gestures, "Gestures")) }
+        return parts + [Option(.clipboard, "Clipboard")]
+    }
+
+    private var control: some View {
+        Panel {
+            ChoiceRow(
+                "Mode", icon: .pointerClick, selection: Binding(get: { controller.isViewOnly }, set: { controller.setViewOnly($0) }),
+                options: [Option(false, "Take control", icon: .pointerClick), Option(true, "View only", icon: .eye)])
+            ChoiceRow(
+                "Touch style", icon: .touch, selection: Binding(get: { controller.touchMode }, set: { controller.setTouchMode($0) }),
+                options: [Option(.directTouch, "Direct touch", icon: .touch), Option(.trackpad, "Trackpad", icon: .trackpad)])
+            if controller.touchMode == .trackpad {
+                SwitchRow("Tap, then drag", icon: .tapDrag, isOn: Binding(get: { controller.tapToDrag }, set: { controller.setTapToDrag($0) }))
             }
-            SettingsGroup(title: "Cursor") {
-                SettingsToggleRow(
-                    systemImage: "cursorarrow", title: "Show Mac cursor",
-                    isOn: Binding(get: { controller.isRemoteCursorVisible }, set: { controller.setRemoteCursorVisible($0) }))
-                SettingsMenuRow(
-                    systemImage: "cursorarrow.rays", title: "Cursor style",
-                    selection: Binding(get: { controller.cursorStyle }, set: { controller.setCursorStyle($0) }),
-                    options: CursorStyle.allCases.map { SettingsOption(value: $0, title: $0.title) },
-                    isEnabled: controller.isRemoteCursorVisible && controller.drawsCursorLocally)
-            }
-            if !controller.drawsCursorLocally {
-                Text("In Best performance the Mac draws its own cursor")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.onChromeSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.top, -12)
-            }
-            SettingsGroup(title: "Clipboard") {
-                SettingsMenuRow(
-                    systemImage: "doc.on.clipboard", title: "Sync",
-                    selection: Binding(get: { controller.clipboard.mode }, set: { controller.clipboard.mode = $0 }),
+            SwitchRow(
+                "Follow the pointer", icon: .follow,
+                isOn: Binding(get: { controller.followsPointerAtEdges }, set: { controller.setFollowsPointerAtEdges($0) }))
+            if hasSidebar {
+                ChoiceRow(
+                    "Sidebar", icon: .sidebarLeft, selection: Binding(get: { controller.sidebarPosition }, set: { controller.setSidebarPosition($0) }),
                     options: [
-                        SettingsOption(value: ClipboardBridge.Mode.manual, title: "Manual"),
-                        SettingsOption(value: ClipboardBridge.Mode.shared, title: "Automatic (⌘C, ⌘V)"),
+                        Option(.leading, "Left", icon: .sidebarLeft), Option(.trailing, "Right", icon: .sidebarRight), Option(.hidden, "Hidden", icon: .sidebarOff),
                     ])
-                SettingsActionRow(systemImage: "arrow.down.doc", title: "Get clipboard from Mac") {
-                    controller.clipboard.requestFromMac()
-                    dismiss()
-                }
+            }
+        }
+    }
+
+    private var picture: some View {
+        Panel {
+            ChoiceRow(
+                "Display", icon: .screen, selection: Binding(get: { controller.displayMode }, set: { controller.setDisplayMode($0) }),
+                options: [
+                    Option(.fit, "Fit to screen", icon: .fit), Option(.fill, "Fill screen", icon: .fill), Option(.native, "Actual size", icon: .actualSize),
+                    Option(.device, "Match device resolution", icon: .matchDevice),
+                ])
+            ChoiceRow(
+                "Picture quality", icon: .quality, selection: Binding(get: { controller.qualityMode }, set: { controller.setQualityMode($0) }),
+                options: [
+                    Option(.adaptive, "Automatic", icon: .quality), Option(.bestQuality, "Best quality", icon: .sharp),
+                    Option(.bestPerformance, "Best performance", icon: .speed),
+                ])
+            SwitchRow("Show Mac pointer", icon: .pointer, isOn: Binding(get: { controller.isRemoteCursorVisible }, set: { controller.setRemoteCursorVisible($0) }))
+            // In Best performance the Mac draws its own cursor.
+            if controller.isRemoteCursorVisible, controller.drawsCursorLocally {
+                ChoiceRow(
+                    "Pointer style", icon: .sliders, selection: Binding(get: { controller.cursorStyle }, set: { controller.setCursorStyle($0) }),
+                    options: CursorStyle.allCases.map { Option($0, $0.title) })
+            }
+            SwitchRow("Statistics", icon: .gauge, isOn: Binding(get: { controller.isStatsVisible }, set: { controller.setStatsVisible($0) }))
+        }
+    }
+
+    private var gestures: some View {
+        Panel {
+            // Only a Mac understands these two.
+            if controller.isAppleServer {
+                SwitchRow("Smooth scrolling", icon: .scroll, isOn: Binding(get: { controller.smoothScroll }, set: { controller.setSmoothScroll($0) }))
+                ChoiceRow(
+                    "Pinch and rotate", icon: .pinch, selection: Binding(get: { controller.pinchSendsToMac }, set: { controller.setPinchSendsToMac($0) }),
+                    options: [Option(false, "Zoom here"), Option(true, "Send to Mac")])
+            }
+            if controller.deviceProfile.supportsPencil {
+                ChoiceRow(
+                    "Pencil double tap", icon: .stylus,
+                    selection: Binding(get: { controller.pencilDoubleTapAction }, set: { controller.setPencilDoubleTapAction($0) }),
+                    options: [
+                        Option(.secondaryClick, "Right-click", icon: .pointerClick), Option(.toggleKeyboard, "Show/hide keyboard", icon: .keyboard),
+                        Option(.nothing, "Do nothing", icon: .close),
+                    ])
+                SwitchRow(
+                    "Fingers only scroll", icon: .touch,
+                    isOn: Binding(get: { controller.fingersOnlyScrollWithPencil }, set: { controller.setFingersOnlyScrollWithPencil($0) }))
+            }
+        }
+    }
+
+    private var clipboard: some View {
+        Panel {
+            ChoiceRow(
+                "Sync", icon: .clipboard, selection: Binding(get: { controller.clipboard.mode }, set: { controller.clipboard.mode = $0 }),
+                options: [Option(.manual, "Manual"), Option(.shared, "Automatic")])
+            ActionRow("Get clipboard from Mac", icon: .download) {
+                controller.clipboard.requestFromMac()
+                onClose()
             }
         }
     }

@@ -1,4 +1,5 @@
 import ConnectionKit
+import DesignKit
 import SessionKit
 import SwiftUI
 import WindowKit
@@ -13,6 +14,7 @@ enum AppModeScene {
 struct AppModeRoleView: View {
     let role: SceneRole?
     @Environment(ConnectionsModel.self) private var computers
+    @AppStorage(ThemeChoice.key) private var theme = ThemeChoice.system.rawValue
 
     var body: some View {
         switch role {
@@ -25,11 +27,10 @@ struct AppModeRoleView: View {
         case .desktop?:
             RootView(model: computers)
         case nil:
-            ContentUnavailableView {
-                Label("App Mode", systemImage: "macwindow")
-            } description: {
-                Text("Choose a window from the list of your computers.")
-            }
+            EmptyState("Choose a window from the list of your computers.", icon: .windows) { EmptyView() }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background { Paint.canvas.color.ignoresSafeArea() }
+                .preferredColorScheme(ThemeChoice(rawValue: theme)?.scheme)
         }
     }
 }

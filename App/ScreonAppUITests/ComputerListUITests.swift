@@ -14,7 +14,7 @@ final class ComputerListUITests: XCTestCase {
         app.launchEnvironment = ["SCREON_STORE_NAME": "ui-\(UUID().uuidString).json", "SCREON_SEED": seed, "SCREON_NETWORK": network]
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        XCTAssertTrue(app.textFields["address-field"].waitForExistence(timeout: 15), "list not shown:\n\(app.debugDescription)")
+        app.waitForList()
         return app
     }
 
@@ -37,38 +37,53 @@ final class ComputerListUITests: XCTestCase {
         let row = element(app, "computer.Studio")
         XCTAssertTrue(row.waitForExistence(timeout: 10))
 
-        row.swipeLeft(velocity: .fast) // a full, fast swipe must not delete: it reveals the button
-        app.buttons["Delete"].firstMatch.tap()
-        let alert = app.alerts.firstMatch
-        XCTAssertTrue(alert.waitForExistence(timeout: 5), "no confirmation:\n\(app.debugDescription)")
-        XCTAssertTrue(alert.staticTexts["Delete “Studio”?"].exists)
+        app.openActions(of: "Studio")
+        app.labelled("Delete").tap()
+        let dialog = app.alerts["dialog"].firstMatch // XCUITest sees a modal question as an alert
+        XCTAssertTrue(dialog.waitForExistence(timeout: 5), "no confirmation:\n\(app.debugDescription)")
+        XCTAssertTrue(app.staticTexts["Delete “Studio”?"].exists)
         UIShots.save(app, "delete-confirmation")
-        alert.buttons["Cancel"].tap()
-        XCTAssertFalse(app.alerts.firstMatch.exists)
+        dialog.buttons["Cancel"].tap()
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 5))
         XCTAssertTrue(element(app, "computer.Studio").exists, "Cancel must keep the computer")
 
-        row.press(forDuration: 1.2) // the context menu has the same confirmation
-        app.buttons["Delete"].firstMatch.tap()
-        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
-        app.alerts.firstMatch.buttons["Delete"].tap()
+        app.openActions(of: "Studio")
+        app.labelled("Delete").tap()
+        XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+        dialog.buttons["Delete"].tap()
         XCTAssertTrue(wait(timeout: 10) { !element(app, "computer.Studio").exists }, "the computer was not deleted")
+    }
+
+    func testAComputerCanBeRenamed() {
+        let app = launch(seed: #"[{"name": "Studio", "host": "127.0.0.1", "port": 1}]"#)
+        XCTAssertTrue(element(app, "computer.Studio").waitForExistence(timeout: 10))
+        app.openActions(of: "Studio")
+        app.labelled("Edit").tap()
+        let name = app.textFields["edit-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText(" 2")
+        XCTAssertTrue(wait(timeout: 10) { name.value as? String == "Studio 2" }, "typed: \(name.value ?? "")")
+        UIShots.save(app, "edit-computer")
+        app.buttons["edit-save"].tap()
+        XCTAssertTrue(element(app, "computer.Studio 2").waitForExistence(timeout: 5), "not renamed:\n\(app.debugDescription)")
     }
 
     func testAPairedComputerSaysWhatDeletingLeavesOnTheMac() {
         let app = launch(seed: #"[{"name": "Studio", "host": "127.0.0.1", "port": 1, "paired": true}]"#)
         let row = element(app, "computer.Studio")
         XCTAssertTrue(row.waitForExistence(timeout: 10))
-        row.press(forDuration: 1.2)
-        app.buttons["Delete"].firstMatch.tap()
-        let alert = app.alerts.firstMatch
-        XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS 'still lists this device as paired'")).firstMatch.exists)
-        alert.buttons["Cancel"].tap()
+        app.openActions(of: "Studio")
+        app.labelled("Delete").tap()
+        XCTAssertTrue(element(app, "dialog").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'still lists this device as paired'")).firstMatch.exists)
+        app.labelled("Cancel").tap()
     }
 
     func testEveryRowHasQuickActionsAndAnUnpairedOneLeadsToTheSetup() throws {
         let app = launch(seed: #"[{"name": "Studio", "host": "127.0.0.1", "port": 1}]"#)
         XCTAssertTrue(element(app, "computer.Studio").waitForExistence(timeout: 10))
+        app.showPage(of: "Studio")
         let screen = element(app, "screen.Studio")
         XCTAssertTrue(screen.exists, "Screen Sharing quick action")
         let appMode = element(app, "app-mode.Studio")
@@ -81,6 +96,7 @@ final class ComputerListUITests: XCTestCase {
 
     func testTheScreenQuickActionOpensTheLoginLikeTheRow() {
         let app = launch(seed: #"[{"name": "Studio", "host": "127.0.0.1", "port": 1}]"#)
+        app.showPage(of: "Studio")
         let screen = element(app, "screen.Studio")
         XCTAssertTrue(screen.waitForExistence(timeout: 10))
         screen.tap()
@@ -89,6 +105,7 @@ final class ComputerListUITests: XCTestCase {
 
     func testAPairedComputerOffersItsAppModeWindows() throws {
         let app = launch(seed: #"[{"name": "Studio", "host": "127.0.0.1", "port": 1, "paired": true}]"#)
+        app.showPage(of: "Studio")
         let appMode = element(app, "app-mode.Studio")
         guard appMode.waitForExistence(timeout: 10) else { throw XCTSkip("App Mode needs iOS 26") }
         XCTAssertEqual(appMode.label, "Open App Mode windows of Studio")
@@ -99,7 +116,7 @@ final class ComputerListUITests: XCTestCase {
         let remote = element(app, "computer.Remote")
         XCTAssertTrue(remote.waitForExistence(timeout: 10))
         XCTAssertTrue(remote.label.contains("Tailscale"), "label: \(remote.label)")
-        XCTAssertTrue(remote.label.contains("Tailscale is not connected"), "a Tailscale computer says why it is not available: \(remote.label)")
+        XCTAssertTrue(remote.label.contains("Tailscale is off"), "a Tailscale computer says why it is not available: \(remote.label)")
         XCTAssertTrue(element(app, "computer.Home").label.contains("Local network"))
         UIShots.save(app, "computer-list-tailscale")
     }
@@ -109,7 +126,7 @@ final class ComputerListUITests: XCTestCase {
         let remote = element(app, "computer.Remote")
         XCTAssertTrue(remote.waitForExistence(timeout: 10))
         XCTAssertTrue(remote.label.contains("Tailscale"), "label: \(remote.label)")
-        XCTAssertFalse(remote.label.contains("not connected"), "Tailscale is connected: \(remote.label)")
+        XCTAssertFalse(remote.label.contains("is off"), "Tailscale is connected: \(remote.label)")
     }
 
     func testOfflineMarksNothingAvailable() {

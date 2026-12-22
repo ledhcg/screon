@@ -420,7 +420,7 @@ final class SessionController {
                     self.request = nil
                     latestCursor = nil
                     state = .failed(ConnectionFailureMessage.giveUp(
-                        reason, error: error, name: name, attempts: retriesMade, hasUsername: hasUsername
+                        reason, error: error, name: name, hasUsername: hasUsername
                     ))
                     return
                 }

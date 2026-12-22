@@ -15,20 +15,20 @@ struct ConnectionFailureMessageTests {
 
     @Test func wrongPasswordWithAUserNamesTheAccountRequirement() {
         let message = text(RFBError.authenticationFailed(reason: ""))
-        #expect(message.contains("username or password"))
-        #expect(message.contains("Screen Sharing"))
+        #expect(message.contains("account name or password"))
+        #expect(message.contains("allowed to share the screen"))
     }
 
     /// An error users really hit: leaving the name empty and getting a message that does not say what is missing. It must point to exactly what to do.
     @Test func blankUsernameIsCalledOutBecauseMacsNeedAnAccountName() {
         let message = text(RFBError.authenticationFailed(reason: ""), user: false)
-        #expect(message.contains("macOS account name"))
-        #expect(!message.contains("Wrong username or password"), "must not blame the name when the user has not entered one")
+        #expect(message.contains("enter the account name"))
+        #expect(!message.contains("account name or password"), "must not blame the name when the user has not entered one")
     }
 
     @Test func macOfferingOnlyAccountLoginAsksForTheUsername() {
         let error = RFBError.noCompatibleSecurityType(offered: [.appleRemoteDesktop])
-        #expect(text(error, user: false).contains("Enter the username"))
+        #expect(text(error, user: false).contains("Enter the name of an account"))
     }
 
     @Test func unsupportedAuthWithAUsernameStaysGeneric() {
@@ -39,15 +39,15 @@ struct ConnectionFailureMessageTests {
     @Test func refusedDowngradeExplainsHowToUseWeakAuthOnPurpose() {
         let error = RFBError.noCompatibleSecurityType(offered: [.vncAuthentication])
         let message = text(error, user: true)
-        #expect(message.contains("leave the username empty"))
-        #expect(message.contains("does not switch"))
+        #expect(message.contains("leave the account name empty"))
+        #expect(message.contains("no secure sign-in"))
     }
 
     @Test(arguments: [NWError.posix(.ENETDOWN), .posix(.ENETUNREACH), .posix(.EHOSTUNREACH), .dns(-65570)])
-    func noRouteTellsWhatToCheckAndKeepsTheCode(error: NWError) {
+    func noRouteTellsWhatToCheckWithoutACode(error: NWError) {
         let message = text(error)
         #expect(message.contains("Local Network"))
-        #expect(message.contains("code"))
+        #expect(!message.contains("code") && !message.contains("POSIX"))
         #expect(!message.contains("iPad"), "must work for iPhone as well")
     }
 
@@ -60,14 +60,14 @@ struct ConnectionFailureMessageTests {
         #expect(!text(NWError.posix(.ETIMEDOUT)).contains("password"))
     }
 
-    @Test func giveUpMessagesNameTheMachineAndTheAttempts() {
+    @Test func giveUpMessagesNameTheMachineAndTheReason() {
         let exhausted = ConnectionFailureMessage.giveUp(
-            .attemptsExhausted, error: RFBError.connectionClosed, name: "Mac mini", attempts: 6, hasUsername: true
+            .attemptsExhausted, error: RFBError.connectionClosed, name: "Mac mini", hasUsername: true
         )
         #expect(exhausted.contains("Mac mini"))
-        #expect(exhausted.contains("6 attempts"))
+        #expect(exhausted.contains("closed the connection"))
         let auth = ConnectionFailureMessage.giveUp(
-            .authenticationFailed, error: RFBError.authenticationFailed(reason: ""), name: "Mac mini", attempts: 1, hasUsername: true
+            .authenticationFailed, error: RFBError.authenticationFailed(reason: ""), name: "Mac mini", hasUsername: true
         )
         #expect(auth.contains("no longer accepted"))
     }

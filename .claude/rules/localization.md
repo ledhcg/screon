@@ -15,7 +15,8 @@
     `SessionKit/ConnectionFailureMessage`.
 - **Tests** that assert on message text set `Localization.forcedLanguage = "en"` in the suite's `init()` so results do not depend
   on the machine's language. UI tests launch the app with `-AppleLanguages (en)`.
-- **Code comments, docs, scripts, commit messages, issues**: English. Vietnamese appears only in `vi.lproj` tables, `README.vi.md`,
+- **Code comments, docs, scripts, commit messages, issues**: English. Vietnamese appears only in `vi.lproj` tables, `README.vi.md`, the maintainer's
+  `docs/graphite-design-system.vi.md`,
   and Unicode *test data* (for example passwords with diacritics).
 - Keep Vietnamese complete and correct, with every diacritic. Add a translation whenever you add or change an English string;
   a missing key falls back to English, never to a blank.
