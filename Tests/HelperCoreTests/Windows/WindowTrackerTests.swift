@@ -22,6 +22,29 @@ import Testing
         return system
     }
 
+    // MARK: Rest
+
+    /// With nobody connected the tracker must not touch the Mac's windows at all; waking up reads them afresh.
+    @Test func aPausedTrackerLeavesTheMacAloneAndCatchesUpOnResume() async {
+        let system = oneWindow()
+        let tracker = WindowTracker(system: system)
+        await tracker.start(reconcileInterval: .milliseconds(10))
+        #expect(system.observing == [100])
+        await tracker.pause()
+        #expect(system.observing.isEmpty)
+
+        system.cg = [cgRecord(10, 100), cgRecord(12, 100, bounds: rect(50, 50, 700, 500))]
+        system.setAX(100, [axWindow(100, 1, cg: 10, focused: true), axWindow(100, 2, cg: 12, frame: rect(50, 50, 700, 500))])
+        await tracker.handle(.appLaunched(pid: 100))
+        try? await Task.sleep(for: .milliseconds(80))
+        #expect(await tracker.snapshot().windows.count == 1)
+
+        await tracker.resume()
+        #expect(await tracker.snapshot().windows.count == 2)
+        #expect(system.observing == [100])
+        await tracker.stop()
+    }
+
     // MARK: Identity
 
     /// A window moved to another display (the stage) can come back from Accessibility as a different element. Its

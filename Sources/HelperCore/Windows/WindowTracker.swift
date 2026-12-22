@@ -102,6 +102,8 @@ public actor WindowTracker {
     private var draining = false
     private var eventTask: Task<Void, Never>?
     private var timerTask: Task<Void, Never>?
+    private var interval: Duration = .seconds(1)
+    private var paused = false
 
     public init(system: any WindowSystem) { self.system = system }
 
@@ -117,19 +119,47 @@ public actor WindowTracker {
                 await self.handle(event)
             }
         }
+        interval = reconcileInterval
         await reconcile()
-        timerTask = Task { [weak self] in
+        startTimer()
+    }
+
+    private func startTimer() {
+        timerTask?.cancel()
+        timerTask = Task { [weak self, interval] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: reconcileInterval)
+                try? await Task.sleep(for: interval)
                 guard let self, !Task.isCancelled else { return }
                 await self.reconcile()
             }
         }
     }
 
+    /// Stops watching the Mac's windows while nobody is connected. Reading every app through Accessibility each second is by far the
+    /// most work the app does at rest. What is known stays, and is out of date until `resume()`.
+    public func pause() async {
+        guard eventTask != nil, !paused else { return }
+        paused = true
+        timerTask?.cancel()
+        timerTask = nil
+        dirty = []
+        let watched = observed
+        observed = []
+        for pid in watched { await system.stopObserving(pid: pid) }
+    }
+
+    /// Watches again. Everything has been read afresh when this returns.
+    public func resume() async {
+        guard paused else { return }
+        paused = false
+        await reconcile()
+        if eventTask != nil, !paused { startTimer() }
+    }
+
     public func stop() {
         eventTask?.cancel(); timerTask?.cancel()
         eventTask = nil; timerTask = nil
+        paused = false
         for continuation in subscribers.values { continuation.finish() }
         subscribers.removeAll()
     }
@@ -252,6 +282,7 @@ public actor WindowTracker {
     /// Processes one system event and returns when the resulting refresh has been applied (or is being applied by a
     /// refresh that is already running).
     public func handle(_ event: WindowSystemEvent) async {
+        guard !paused else { return } // `resume` reads everything again
         switch event {
         case .appTerminated(let pid):
             axCache.removeValue(forKey: pid)

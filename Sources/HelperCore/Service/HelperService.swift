@@ -131,9 +131,13 @@ public actor HelperService {
             for await connection in connections { await self?.accept(connection) }
         })
         backgroundTasks.append(Task { [weak self, interval = options.permissionPollInterval] in
+            var tick = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: interval)
                 guard !Task.isCancelled else { return }
+                tick += 1
+                // Nobody is connected and nothing is missing: a revoked permission can wait a little longer to be noticed.
+                if tick % 10 != 0, await self?.isAtRest == true { continue }
                 await self?.refreshPermissions()
             }
         })
@@ -151,6 +155,7 @@ public actor HelperService {
                 await self?.cleanInbox()
             }
         })
+        await enqueueStage { [weak self] in await self?.restIfIdle() }
         let lockChanges = dependencies.lockMonitor.changes()
         backgroundTasks.append(Task { [weak self] in
             for await locked in lockChanges { await self?.lockChanged(locked) }
@@ -262,6 +267,7 @@ public actor HelperService {
     private func stageStartNow() async {
         guard !sessions.isEmpty, !stageRunning else { return }
         stageRunning = true
+        await tracker.resume()
         await stage.start(display: options.stageDisplay)
     }
 
@@ -269,6 +275,13 @@ public actor HelperService {
         guard sessions.isEmpty, stageRunning else { return }
         stageRunning = false
         await stage.end()
+        await restIfIdle() // after the stage: putting windows back needs the tracker
+    }
+
+    /// Runs in the stage chain, so it cannot overtake or undo the wake-up for a session that is just arriving.
+    private func restIfIdle() async {
+        guard !stageRunning, !stopping else { return }
+        await tracker.pause()
     }
 
     private func stageChanged(_ state: LinkStageState) async {
@@ -296,6 +309,11 @@ public actor HelperService {
     private func broadcastPermission(_ kind: LinkPermissionKind, _ state: LinkPermissionState) {
         broadcast(.permission(kind, state))
         if state != .granted { broadcast(.permissionMissing(kind)) }
+    }
+
+    private var isAtRest: Bool {
+        let now = hub.current
+        return sessions.isEmpty && now.accessibility == .granted && now.screenRecording == .granted
     }
 
     private func pollSecureInput() async {
