@@ -606,10 +606,15 @@ window with Touch ID in the merged app; App Mode sessions and Screen Sharing ses
 | A code changes neither place, size, brightness nor blue of any star, in every palette | `SphereTests.aCodeOnlyShiftsColourALittle` |
 | Stars never jump or pop from one frame to the next | `SphereTests.theGlobeKeepsItsSizeAndNeverJumps` |
 | A refreshed code wears other colours, or the chosen ones | `LinkHostTests.codesWearTheChosenColoursOrNewOnesEachTime`; looked at in the Mac app |
-| Read through a software camera (screen pixels cut off at white and stored in 8 bits, then blur, sRGB, noise, half-resolution colour): 270 of 270 scans, 15 scenes in 6 palettes, words under the orb and a non-Retina screen included, none wrong, median 1.2 s, worst 1.8 s | `Tools/orb-benchmark/run.sh 18` |
+| Read through a software camera with rolling shutter, exposure time, a moving hand, words under the orb and a non-Retina screen: 612 scans, 17 scenes in 6 palettes, none wrong. 16 scenes: 576 of 576 read, median 0.35 to 0.47 s in 14 of them, 0.8 s with a strong reflection, 1.2 s (worst 4.9 s) with strong colour stripes. All troubles at once: 31 of 36 within 8 s, median 4.7 s | `Tools/orb-benchmark/run.sh 36` |
+| The code before this one on the same scenes, 6 scans each: median 1.2 to 1.3 s in easy ones, 1 of 6 with the reflection, 0 of 6 with a finger over the rim, 0 of 6 with everything at once | the same benchmark on the code of build 13 |
+| An orb that carries nothing is never taken for one that does: 68 scans of 10 s | throwaway run over the same scenes |
+| One picture takes 3 to 7 ms on an M-series Mac (not measured on an iPhone) | throwaway timing |
+| Stars change colour as much as before (mean change within 5 %, from frame to frame within 6 %) | throwaway comparison of both versions, 120 frames per palette |
 | What the GPU draws is what the scanner reads, 280 to 1100 px | `RendererScanTests` |
 | Read off the window of the real Mac app and paired | throwaway client on the same Mac, 10 screenshots |
-| Noise, empty orbs, contradictory or malformed symbols are refused | `VeilCodeTests`, `VeilScanTests` |
+| Noise, empty orbs, malformed looks and a code refreshed in the middle of a scan | `VeilCodeTests`, `VeilScanTests` |
 
-Not yet verified: **a real camera pointed at a real screen** (colour moiré, exposure, auto white balance), and whether people notice the
+Not yet verified: **a real camera pointed at a real screen** (colour moiré, exposure, auto white balance), the new camera settings (60 pictures a
+second, short exposure, no HDR) on a device, and whether people notice the
 code on a wide-gamut or 120 Hz display. The software camera is a model, not a measurement.

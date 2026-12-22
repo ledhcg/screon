@@ -4,7 +4,7 @@ import Foundation
 let arguments = CommandLine.arguments
 let repetitions = min(64, max(1, arguments.count > 1 ? Int(arguments[1]) ?? 5 : 5))
 /// Nil: as the app does it, faint at first and firmer with time.
-let strength = arguments.count > 2 ? Float(arguments[2]) : nil
+let strength = arguments.count > 2 ? Float(arguments[2]) : nil // "-" for the default
 
 func camera(_ change: (inout VeilCamera) -> Void) -> VeilCamera {
     var camera = VeilCamera()
@@ -12,14 +12,19 @@ func camera(_ change: (inout VeilCamera) -> Void) -> VeilCamera {
     return camera
 }
 
+/// A phone at 30 pictures a second with a rolling shutter: how scans really look. The scenes build on it.
+func phone(_ change: (inout VeilCamera) -> Void) -> VeilCamera {
+    camera { $0.rate = 30; $0.exposure = 1.0 / 60; $0.readout = 1.0 / 60; $0.words = true; $0.side = 620; $0.screenRadius = 165; change(&$0) }
+}
+
 let scenes: [(String, VeilCamera)] = [
-    ("normal", camera { _ in }), ("large", camera { $0.side = 560; $0.scale = 210; $0.blur = 1.4 }),
-    ("small", camera { $0.scale = 110 }), ("tiny", camera { $0.scale = 90 }), ("blur", camera { $0.blur = 2 }),
-    ("tilt", camera { $0.squash = 0.85; $0.rotation = 0.5 }), ("perspective", camera { $0.perspective = 0.05; $0.squash = 0.92 }),
-    ("turned", camera { $0.rotation = 2.4 }), ("dim", camera { $0.gain = 0.45; $0.ambient = SIMD3(0.012, 0.012, 0.014) }),
-    ("words", camera { $0.side = 620; $0.words = true }), ("screen 1x", camera { $0.screenRadius = 139.5; $0.words = true; $0.side = 620 }),
-    ("1x, small", camera { $0.screenRadius = 139.5; $0.scale = 105; $0.words = true }),
-    ("noise", camera { $0.noise = 0.06 }), ("grey", camera { $0.saturation = 0.5 }), ("warm", camera { $0.balance = SIMD3(1.2, 1, 0.8) }),
+    ("ideal", camera { _ in }), ("phone", phone { _ in }), ("60 fps", phone { $0.rate = 60 }),
+    ("long exposure", phone { $0.exposure = 1.0 / 30; $0.readout = 1.0 / 40 }), ("small", phone { $0.scale = 100 }), ("blur", phone { $0.blur = 2.2 }),
+    ("perspective", phone { $0.perspective = 0.06; $0.squash = 0.88; $0.rotation = 0.6 }), ("shaky", phone { $0.shake = 11 }),
+    ("dim room", phone { $0.gain = 0.35; $0.noise = 0.04 }), ("grey light", phone { $0.ambient = SIMD3(0.03, 0.03, 0.03); $0.saturation = 0.5 }),
+    ("glare", phone { $0.glare = 0.25 }), ("finger", phone { $0.finger = 0.22 }), ("moire", phone { $0.moire = 0.25 }),
+    ("tone curve", phone { $0.curve = 0.75 }), ("night shift", phone { $0.balance = SIMD3(1.5, 1, 0.5) }), ("half lost", phone { $0.dropped = 0.5 }),
+    ("all at once", phone { $0.scale = 115; $0.blur = 1.6; $0.noise = 0.035; $0.glare = 0.1; $0.moire = 0.12; $0.shake = 6; $0.gain = 0.6; $0.dropped = 0.2; $0.curve = 0.85; $0.squash = 0.9 }),
 ]
 
 func message(_ number: Int) throws -> PairingMessage {
@@ -30,17 +35,20 @@ func message(_ number: Int) throws -> PairingMessage {
     return try PairingMessage(role: .mac, secret: bytes(16), rendezvous: PairingMessage.rendezvous(bytes(4), wearing: palette), fingerprint: bytes(16), commitment: bytes(16))
 }
 
-print("strength \(strength.map { "\($0)" } ?? "as in the app"), 24 pictures a second, 8 s limit")
-for (name, camera) in scenes {
-    var times: [Double] = [], wrong = 0
-    for number in 0..<repetitions {
-        let sent = try message(number), outcome = camera.scan(sent, seconds: 8, seed: UInt64(number), strength: strength)
-        if outcome.message == sent { times.append(Double(outcome.pictures) / 24) } else {
-            if outcome.message != nil { wrong += 1 }
-            print("  missed: \(name) \(number) \(sent.palette) locked \(outcome.everLocked)")
-        }
-    }
-    times.sort()
+let only = arguments.count > 3 ? arguments[3].split(separator: ",").map(String.init) : []
+print("strength \(strength.map { "\($0)" } ?? "as in the app"), 8 s limit")
+let chosen = scenes.filter { only.isEmpty || only.contains($0.0) }, messages = try (0..<repetitions).map(message)
+struct Result: Sendable { var seconds = 0.0; var read = false, wrong = false }
+let results = UnsafeMutableBufferPointer<Result>.allocate(capacity: chosen.count * repetitions)
+results.initialize(repeating: Result())
+nonisolated(unsafe) let shared = results
+DispatchQueue.concurrentPerform(iterations: results.count) { [chosen, messages, repetitions, strength] index in
+    let number = index % repetitions, sent = messages[number]
+    let outcome = chosen[index / repetitions].1.scan(sent, seconds: 8, seed: UInt64(number), strength: strength)
+    shared[index] = Result(seconds: outcome.seconds, read: outcome.message == sent, wrong: outcome.message != nil && outcome.message != sent)
+}
+for (index, scene) in chosen.enumerated() {
+    let mine = results[(index * repetitions)..<((index + 1) * repetitions)], times = mine.filter(\.read).map(\.seconds).sorted()
     let summary = times.isEmpty ? "-" : String(format: "median %.2f s, worst %.2f s", times[times.count / 2], times[times.count - 1])
-    print("\(name): \(times.count)/\(repetitions) read, \(summary), \(wrong) wrong")
+    print("\(scene.0): \(times.count)/\(repetitions) read, \(summary), \(mine.count { $0.wrong }) wrong")
 }

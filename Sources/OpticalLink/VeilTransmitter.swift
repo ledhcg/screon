@@ -8,7 +8,7 @@ public struct VeilSignal: Sendable {
 
 /// Turns a pairing message into the endless sequence of symbols an orb hides.
 public struct VeilTransmitter: Sendable {
-    /// Symbols per second. Both ends only have to agree loosely: the scanner needs no clock.
+    /// Symbols per second. The scanner counts on it, and finds out by itself where a symbol begins.
     static let symbolRate = 8.0
     /// Share of each symbol spent changing over from the one before.
     static let fade = 0.35
@@ -23,25 +23,19 @@ public struct VeilTransmitter: Sendable {
 
     public init(message: PairingMessage) {
         self.message = message
-        let bytes = VeilFrame.pack(message)
-        symbols = (0..<VeilFrame.seedCount).map { seed in
-            var block = [UInt8](repeating: 0, count: VeilFrame.blockLength)
-            for source in 0..<VeilFrame.sourceBlocks where VeilFrame.subsets[seed] >> UInt16(source) & 1 == 1 {
-                for byte in block.indices { block[byte] ^= bytes[source * VeilFrame.blockLength + byte] }
-            }
-            return VeilFrame.encode(seed: UInt8(seed), block: block)
-        }
+        let info = VeilFrame.info(message)
+        symbols = (0..<VeilFrame.symbolCount).map { VeilFrame.encode(info, symbol: $0) }
     }
 
     /// Fills `signal` for `time` seconds. Does not allocate.
     public func signal(at time: Double, into signal: inout VeilSignal) {
         let position = max(0, time) * Self.symbolRate, index = position.rounded(.down)
         let linear = min(1, (position - index) / Self.fade), mix = Float(linear * linear * (3 - 2 * linear))
-        let current = Int(index.truncatingRemainder(dividingBy: Double(symbols.count * 2)))
-        let before = symbols[(current + symbols.count - 1) % symbols.count], now = symbols[current % symbols.count]
+        let current = Int(index.truncatingRemainder(dividingBy: Double(symbols.count)))
+        let before = symbols[(current + symbols.count - 1) % symbols.count], now = symbols[current]
         for bit in signal.data.indices { signal.data[bit] = before[bit] * (1 - mix) + now[bit] * mix }
         // The pattern turns over with every symbol. Its average over time is nothing, so it leaves no standing image for an eye to
-        // find, and the scanner can tell by the sign which pictures belong to the same symbol.
+        // find, and the scanner can tell by the sign which pictures belong to the same symbol. (The number of symbols is even.)
         signal.sync = (current % 2 == 0 ? 1 : -1) * (2 * mix - 1)
     }
 

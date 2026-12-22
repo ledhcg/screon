@@ -48,7 +48,7 @@ struct RendererScanTests {
             commands.waitUntilCompleted()
             texture.getBytes(&pixels, bytesPerRow: size * 4, from: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0)
             let status = pixels.withUnsafeBytes { buffer in
-                HaloImage(width: size, height: size, bytesPerRow: size * 4, pixels: buffer).map { scanner.process($0) }
+                HaloImage(width: size, height: size, bytesPerRow: size * 4, pixels: buffer).map { scanner.process($0, time: time) }
             }
             locked = locked || status?.locked == true
             if let found = status?.message { return (found, frame + 1, locked) }

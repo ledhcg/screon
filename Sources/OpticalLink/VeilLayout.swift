@@ -15,8 +15,13 @@ enum VeilLayout {
     /// Radius of the patch a chip is measured over.
     static let patch = 0.029
 
+    /// Half side of the square around a chip that says what colour is usual there.
+    static let around = 0.13
+
     struct Chip: Sendable {
         let position: SIMD2<Double>
+        /// Middle of that square: at the chip, but far enough from the rim to have only globe in it.
+        let surroundings: SIMD2<Double>
         /// The data bit it carries, or -1 for the synchronisation pattern.
         let bit: Int
         let sign: Float
@@ -35,10 +40,25 @@ enum VeilLayout {
         }
         let flips = (0..<dataBits).map { _ in random.next() & 1 == 0 ? Float(1) : -1 }
         return places.enumerated().map { index, place in
-            if index < syncChips { return Chip(position: place, bit: -1, sign: index % 2 == 0 ? 1 : -1) }
+            let away = (place * place).sum().squareRoot(), inner = place * min(1, 0.77 / max(1e-9, away))
+            if index < syncChips { return Chip(position: place, surroundings: inner, bit: -1, sign: index % 2 == 0 ? 1 : -1) }
             let bit = (index - syncChips) % dataBits, turn = (index - syncChips) / dataBits
-            return Chip(position: place, bit: bit, sign: (turn % 2 == 0 ? 1 : -1) * flips[bit])
+            return Chip(position: place, surroundings: inner, bit: bit, sign: (turn % 2 == 0 ? 1 : -1) * flips[bit])
         }
+    }()
+
+    /// The chips in the surroundings of each chip: `list[starts[i]..<starts[i + 1]]`.
+    static let neighbours: (starts: [Int], list: [Int]) = {
+        let reach = around * 2 / Double.pi.squareRoot()
+        var starts = [0], list: [Int] = []
+        for chip in chips {
+            list += chips.indices.filter { index in
+                let gap = chips[index].position - chip.surroundings
+                return (gap * gap).sum() < reach * reach
+            }
+            starts.append(list.count)
+        }
+        return (starts, list)
     }()
 
     static let sync = Array(chips[..<syncChips])
@@ -51,6 +71,14 @@ enum VeilMeasure {
     @inline(__always)
     static func weight(light: Float, average: Float) -> Float {
         average > 0 && light > 0 ? light / (light + 0.35 * average) : 0
+    }
+
+    /// How much redder a chip is than its surroundings, and how much bluer. A reflection, a shadow or a tinted corner of the picture changes
+    /// both alike, so it drops out here.
+    @inline(__always)
+    static func colour(_ chip: SIMD3<Float>, _ surroundings: SIMD3<Float>) -> (red: Float, blue: Float) {
+        (chip.x / max(1e-6, chip.x + chip.y) - surroundings.x / max(1e-6, surroundings.x + surroundings.y),
+         VeilTint.blue(chip.x, chip.y, chip.z) - VeilTint.blue(surroundings.x, surroundings.y, surroundings.z))
     }
 
     /// Redness relative to the average, held within limits: one golden star must not outvote three quiet chips.

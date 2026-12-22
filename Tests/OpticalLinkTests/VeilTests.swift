@@ -4,62 +4,114 @@ import Testing
 
 @Suite("Hidden signal: code")
 struct VeilCodeTests {
-    @Test func symbolsSurviveNoiseThatFlipsManyBits() throws {
-        var random = SplitMix64(seed: 3)
-        for seed in UInt8(0)..<63 {
-            let block = (0..<6).map { _ in UInt8(truncatingIfNeeded: random.next()) }
-            let sent = VeilFrame.encode(seed: seed, block: block)
-            #expect(sent.count == VeilLayout.dataBits)
-            // About one bit in fifteen arrives with the wrong sign.
-            let seen = sent.map { $0 + 1.15 * Float(random.triangular() + random.triangular()) }
-            #expect(zip(sent, seen).count { $0 * $1 < 0 } > 0)
-            #expect(VeilFrame.decode(seen) == VeilFrame.Decoded(seed: seed, block: block))
+    /// Feeds pictures of a noisy signal straight to the receiver. Returns the message and the seconds it took.
+    private func receive(
+        _ message: PairingMessage, noise: Float, from start: Double, rate: Double = 30, keep: Double = 1, seconds: Double = 8,
+        standing: Float = 0, receiver: inout VeilReceiver
+    ) -> (message: PairingMessage, seconds: Double)? {
+        let transmitter = VeilTransmitter(message: message)
+        var signal = VeilSignal(), random = SplitMix64(seed: UInt64(start * 1000) + 5)
+        let stain = (0..<VeilLayout.dataBits).map { _ in standing * Float(random.triangular()) * 2 }
+        for picture in 0..<Int(seconds * rate) {
+            let time = Double(picture) / rate
+            guard random.unit() < keep else { continue }
+            transmitter.signal(at: start + time, into: &signal)
+            let bits = zip(signal.data, stain).map { $0 + $1 + noise * 1.73 * Float(random.triangular() + random.triangular()) }
+            let look = VeilLook(time: 700 + time, sync: signal.sync / (1 + noise * noise).squareRoot(), bits: bits)
+            if let read = receiver.ingest(look) { return (read, time) }
+        }
+        return nil
+    }
+
+    @Test func aboutFourSymbolsAreEnoughWhereverAScanBegins() throws {
+        let message = syntheticMessage(seed: 12)
+        for symbol in 0..<32 {
+            var receiver = VeilReceiver()
+            let result = try #require(receive(message, noise: 0.3, from: 3 + (Double(symbol) + 0.37) / 8, receiver: &receiver))
+            #expect(result.message == message)
+            #expect(result.seconds < 0.75, "\(result.seconds) s from symbol \(symbol)")
         }
     }
 
-    @Test func noiseAndNonsenseAreRefused() {
+    @Test func noiseLostPicturesAndStainsOnlyCostTime() throws {
+        let message = syntheticMessage(seed: 13)
+        for (noise, keep, standing) in [(Float(1.5), 1.0, Float(0)), (0.5, 0.4, 0), (0.5, 1, 1.5), (1, 0.6, 1)] {
+            var receiver = VeilReceiver()
+            let result = try #require(receive(message, noise: noise, from: 1.21, keep: keep, standing: standing, receiver: &receiver))
+            #expect(result.message == message)
+        }
+    }
+
+    /// The Mac shows a new code every minute. A scan that runs across the change reads the new one, never a mixture.
+    @Test func aCodeRefreshedInTheMiddleOfAScanIsRead() throws {
+        let old = VeilTransmitter(message: syntheticMessage(seed: 14)), new = VeilTransmitter(message: syntheticMessage(seed: 15))
+        var receiver = VeilReceiver(), signal = VeilSignal(), read: PairingMessage?
+        for picture in 0..<90 where read == nil {
+            let time = Double(picture) / 30
+            (time < 0.3 ? old : new).signal(at: 5 + time, into: &signal)
+            read = receiver.ingest(VeilLook(time: time, sync: signal.sync * 0.7, bits: signal.data))
+        }
+        #expect(read == new.message)
+    }
+
+    @Test func noiseNeverBecomesAMessage() {
         var random = SplitMix64(seed: 4)
-        for _ in 0..<400 { #expect(VeilFrame.decode((0..<144).map { _ in Float(random.triangular()) }) == nil) }
-        #expect(VeilFrame.decode([]) == nil)
-        #expect(VeilFrame.decode([Float](repeating: 0, count: 144)) == nil)
-        #expect(VeilFrame.decode([Float](repeating: .nan, count: 144)) == nil)
-        #expect(VeilFrame.decode([Float](repeating: .infinity, count: 144)) == nil)
-        #expect(VeilFrame.decode([Float](repeating: 1, count: 145)) == nil)
-    }
-
-    @Test func anyNineIndependentSymbolsRebuildTheMessage() {
-        let message = syntheticMessage(seed: 12), transmitter = VeilTransmitter(message: message)
-        var signal = VeilSignal(), worst = 0
-        for start in 0..<63 {
-            var receiver = VeilReceiver(), used = 0
-            // Every fourth symbol is lost.
-            for index in start..<(start + 63) where index % 4 != 3 {
-                transmitter.signal(at: (Double(index) + 0.8) / VeilTransmitter.symbolRate, into: &signal)
-                guard let frame = VeilFrame.decode(signal.data) else { Issue.record("clean symbol not read"); return }
-                used += 1
-                if case .complete(let read) = receiver.ingest(frame) {
-                    #expect(read == message)
-                    break
-                }
+        for _ in 0..<4 {
+            var receiver = VeilReceiver()
+            for picture in 0..<150 {
+                // The worst case: a perfect beat, and nothing behind it.
+                let time = Double(picture) / 30, sync = Float(cos(.pi * 8 * time)) * 0.8
+                #expect(receiver.ingest(VeilLook(time: time, sync: sync, bits: (0..<144).map { _ in Float(random.triangular()) })) == nil)
             }
-            #expect(receiver.collected == VeilFrame.sourceBlocks)
-            worst = max(worst, used)
+            #expect(receiver.collected < VeilReceiver.steps)
         }
-        #expect(worst <= 18, "took \(worst) symbols")
+        for _ in 0..<40 {
+            #expect(VeilSolver.solve((0..<32).map { _ in (0..<128).map { _ in Float(random.triangular()) } }) == nil)
+        }
     }
 
-    @Test func aReceiverRefusesContradictionsAndBadFrames() {
+    @Test func nonsenseIsRefusedAndBounded() {
         var receiver = VeilReceiver()
-        #expect(receiver.ingest(.init(seed: 63, block: [0, 0, 0, 0, 0, 0])) == .rejected)
-        #expect(receiver.ingest(.init(seed: 0, block: [1])) == .rejected)
-        #expect(receiver.ingest(.init(seed: 0, block: [1, 2, 3, 4, 5, 6])) == .progress)
-        #expect(receiver.ingest(.init(seed: 0, block: [1, 2, 3, 4, 5, 6])) == .repeated)
-        #expect(receiver.ingest(.init(seed: 0, block: [9, 2, 3, 4, 5, 6])) == .rejected)
-        #expect(receiver.collected == 0)
-        // Nine blocks that agree with each other but are not a message.
-        for seed in UInt8(0)..<8 { #expect(receiver.ingest(.init(seed: seed, block: [seed, 1, 2, 3, 4, 5])) == .progress) }
-        #expect(receiver.ingest(.init(seed: 8, block: [8, 1, 2, 3, 4, 5])) == .rejected)
-        #expect(receiver.collected == 0)
+        let fine = [Float](repeating: 1, count: 144)
+        for look in [
+            VeilLook(time: .nan, sync: 0.5, bits: fine), VeilLook(time: .infinity, sync: 0.5, bits: fine), VeilLook(time: 1, sync: .nan, bits: fine),
+            VeilLook(time: 1, sync: 0.5, bits: []), VeilLook(time: 1, sync: 0.5, bits: fine + [1]),
+            VeilLook(time: 1, sync: 0.5, bits: [.nan] + fine.dropFirst()), VeilLook(time: 1, sync: 0.5, bits: [.infinity] + fine.dropFirst()),
+            VeilLook(time: 1e300, sync: 0.5, bits: fine), VeilLook(time: -1e300, sync: 0.5, bits: fine), VeilLook(time: 5, sync: 0, bits: fine),
+            VeilLook(time: 5, sync: 0.5, bits: fine), VeilLook(time: 4, sync: 0.5, bits: fine), VeilLook(time: 5, sync: 1e30, bits: fine),
+            VeilLook(time: 6, sync: 0.5, bits: [Float](repeating: .greatestFiniteMagnitude, count: 144)),
+            VeilLook(time: 7, sync: 0.5, bits: [Float](repeating: 0, count: 144)),
+        ] { #expect(receiver.ingest(look) == nil) }
+        #expect(VeilSolver.solve([]) == nil)
+        #expect(VeilSolver.solve([[Float]](repeating: [1], count: 32)) == nil)
+        #expect(VeilSolver.solve([[Float]](repeating: [], count: 32)) == nil)
+        for value in [Float.nan, .infinity, 0, 1, -1, .greatestFiniteMagnitude] {
+            #expect(VeilSolver.solve([[Float]](repeating: [Float](repeating: value, count: 128), count: 32)) == nil)
+        }
+    }
+
+    /// A valid checksum around bytes that are not a pairing message is still not a message.
+    @Test func aChecksumAloneIsNotAMessage() {
+        for first in [UInt8(0x00), 0x13, 0x21, 0xFF] {
+            let bytes = [first] + [UInt8](repeating: 7, count: 52), sum = VeilFrame.crc32(bytes)
+            let all = bytes + (0..<4).map { UInt8(truncatingIfNeeded: sum >> UInt32(24 - 8 * $0)) }
+            #expect(VeilFrame.unpack(all.flatMap { byte in (0..<8).map { byte >> UInt8(7 - $0) & 1 == 1 } }) == nil)
+        }
+        #expect(VeilFrame.unpack([]) == nil)
+        // The standard check value of CRC-32/MPEG-2.
+        #expect(VeilFrame.crc32("123456789".utf8) == 0x0376_E6E7)
+    }
+
+    @Test func everySymbolIsMarkedDifferentlyAndTheCodeIsSound() {
+        for a in 0..<32 { for b in 0..<a {
+            #expect(zip(VeilFrame.marks[a], VeilFrame.marks[b]).count { $0 != $1 } >= 8)
+        } }
+        let (starts, members) = VeilFrame.graph
+        #expect(starts.count == 32 * 128 + 1 && starts.last == members.count && members.allSatisfy { (0..<VeilFrame.infoBits).contains($0) })
+        for parity in 0..<(32 * 128) {
+            let covered = members[starts[parity]..<starts[parity + 1]]
+            #expect(!covered.isEmpty && Set(covered).count == covered.count)
+        }
     }
 
     @Test func aLeanMovesTheInsideButNotTheOutline() {
@@ -103,6 +155,20 @@ struct VeilScanTests {
         #expect(outcome.message == message, "\(scene): locked \(outcome.everLocked) after \(outcome.pictures) pictures")
     }
 
+    @Test(arguments: ["a reflection", "a finger over the rim", "a shaking hand", "a phone camera that loses pictures"])
+    func readsWithTrouble(scene: String) {
+        let camera = camera {
+            switch scene {
+            case "a reflection": $0.glare = 0.12
+            case "a finger over the rim": $0.finger = 0.2
+            case "a shaking hand": $0.shake = 8; $0.rate = 30
+            default: $0.rate = 30; $0.exposure = 1.0 / 60; $0.readout = 1.0 / 60; $0.dropped = 0.4
+            }
+        }
+        let message = syntheticMessage(seed: 24)
+        #expect(camera.scan(message).message == message, "\(scene)")
+    }
+
     @Test(arguments: OrbPalette.allCases)
     func readsInEveryColour(palette: OrbPalette) throws {
         let base = syntheticMessage(seed: 31), name = PairingMessage.rendezvous(base.rendezvous, wearing: palette)
@@ -125,7 +191,7 @@ struct VeilScanTests {
         var scanner = HaloScanner(), random = SplitMix64(seed: 8)
         for round in 0..<6 {
             let pixels = (0..<(200 * 200 * 4)).map { _ in round == 0 ? 0 : UInt8(truncatingIfNeeded: random.next()) }
-            let status = pixels.withUnsafeBytes { HaloImage(width: 200, height: 200, bytesPerRow: 800, pixels: $0).map { scanner.process($0) } }
+            let status = pixels.withUnsafeBytes { HaloImage(width: 200, height: 200, bytesPerRow: 800, pixels: $0).map { scanner.process($0, time: Double(round) / 30) } }
             #expect(status?.locked == false)
         }
     }
