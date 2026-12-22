@@ -488,7 +488,7 @@ import Testing
         await h.stageDisplay.setFailCreate(true)
         try await h.start()
         let c = await h.connect(1)
-        #expect(c.statuses.contains(.stage(.unavailable)) && c.statuses.contains(.stageUnavailable))
+        #expect(await waitUntil { c.statuses.contains(.stage(.unavailable)) && c.statuses.contains(.stageUnavailable) })
         #expect(await h.service.status.issues.contains(.stageUnavailable))
         // Resize in place.
         let one = h.windowID("One", in: c)
