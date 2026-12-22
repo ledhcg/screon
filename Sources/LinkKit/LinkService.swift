@@ -44,6 +44,8 @@ public enum LinkRequest: UInt8, Sendable {
     case remoteControl = 1
     /// Receive saved computers from the peer.
     case transfer = 2
+    /// Receive a single-use App Mode invitation. The Mac answers only a device that has paired a moment ago with the orb on its screen.
+    case appModeInvitation = 3
 }
 
 enum LinkWire {
@@ -79,6 +81,8 @@ public enum LinkFraming {
 /// One bounded blob over a secure stream: `u32 big-endian length | bytes`. Carries the saved-computers transfer.
 public enum LinkBlob {
     public static let maxLength = 1 << 20
+    /// An App Mode invitation is a short text.
+    public static let maxInvitationLength = 2048
 
     public static func send(_ data: Data, over stream: any ByteStream) async throws {
         guard data.count <= maxLength else { throw LinkError.tooLarge }

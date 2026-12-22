@@ -86,6 +86,15 @@ public actor FileTrustStore: TrustStore {
 
     public func all() -> [TrustedPeer] { peers() }
 
+    /// Changes the name shown for a device. Throws when the name is not acceptable; does nothing for an unknown device.
+    public func rename(fingerprint: Data, to name: String) throws {
+        try PeerIdentity.validate(name: name)
+        var list = peers()
+        guard let index = list.firstIndex(where: { $0.fingerprint == fingerprint }) else { return }
+        list[index].name = name
+        try save(list)
+    }
+
     static func insert(_ peer: PeerIdentity, into list: inout [TrustedPeer]) throws {
         if let index = list.firstIndex(where: { $0.publicKey == peer.publicKey }) {
             list[index].name = peer.name

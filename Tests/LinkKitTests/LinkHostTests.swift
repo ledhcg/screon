@@ -52,6 +52,24 @@ struct LinkHostTests {
         #expect(await test.host.pendingConnections == 0)
     }
 
+    @Test func anInvitationTravelsOverTheFreshPairing() async throws {
+        var test = try await TestHost()
+        defer { Task { [host = test.host] in await host.stop() } }
+        let code = try await test.beginPairing()
+        let (_, stream) = try await LinkClient.pair(
+            using: code, over: try await test.connect(), identity: SoftwareIdentity(), name: "Test Pad", request: .appModeInvitation
+        )
+        while let event = await test.events.next() {
+            guard case .session(let session) = event else { continue }
+            #expect(session.request == .appModeInvitation)
+            try await LinkBlob.send(Data("invitation".utf8), over: session.stream)
+            break
+        }
+        let received = try await LinkBlob.receive(from: stream, maxLength: LinkBlob.maxInvitationLength)
+        #expect(received == Data("invitation".utf8))
+        await stream.close()
+    }
+
     @Test func aWrongSecretFailsOnBothSidesAndStoresNothing() async throws {
         var test = try await TestHost()
         defer { Task { [host = test.host] in await host.stop() } }
