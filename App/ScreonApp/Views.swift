@@ -4,10 +4,38 @@ import RemoteDisplay
 import SessionKit
 import SwiftUI
 
+#if DEBUG
+/// Hands the environment auto-connect to exactly one scene per launch.
+@MainActor
+enum DebugAutoConnect {
+    private static var claimed = false
+
+    static func claim() -> Bool {
+        defer { claimed = true }
+        return !claimed
+    }
+}
+#endif
+
 struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(LinkSessionRegistry.self) private var linkSessions
+    @Environment(\.openWindow) private var openWindow
     @State private var controller = SessionController(defaults: SessionController.environmentDefaults())
     let model: ConnectionsModel
+    /// Connect to this computer with its saved password as soon as the view appears (opened from an App Mode window to unlock the Mac).
+    var autoConnect: SavedConnection?
+    /// Shown full screen over App Mode (iPhone): closes the cover. Offered as a Done button while not in a session, and called when the user
+    /// disconnects from the session. Inside a session the toolbar's Disconnect does the job: a separate button floating over the Mac screen
+    /// sat on the toolbar and its taps also reached the Mac.
+    var onClose: (() -> Void)?
+
+    private static func isInSession(_ state: SessionController.State) -> Bool {
+        switch state {
+        case .connected, .reconnecting: true
+        default: false
+        }
+    }
 
     var body: some View {
         Group {
@@ -17,8 +45,25 @@ struct RootView: View {
                 SessionView(controller: controller, name: name)
             default:
                 ConnectionView(controller: controller, model: model)
+                    .overlay(alignment: .topLeading) {
+                        if let onClose {
+                            Button("Done", systemImage: "xmark.circle.fill", action: onClose)
+                                .labelStyle(.iconOnly)
+                                .font(.title2)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                                .padding(.horizontal, 8)
+                                .accessibilityIdentifier("desktop-done")
+                        }
+                    }
             }
         }
+        .onChange(of: controller.state) { old, new in
+            if let onClose, Self.isInSession(old), new == .idle { onClose() } // disconnected from the toolbar: leave the cover
+        }
+        // Closing this window (app switcher, Stage Manager) releases the view but not the connection loop, which holds the controller:
+        // without this the session kept running, decoding frames for nothing and reconnecting on its own.
+        .onDisappear { controller.disconnect() }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background: controller.appDidEnterBackground()
@@ -28,10 +73,22 @@ struct RootView: View {
             }
         }
         .task {
+            if let saved = autoConnect, let password = model.password(for: saved), controller.state == .idle {
+                controller.connect(target: saved.target, username: saved.username, password: password) { model.markUsed(saved) }
+            }
+            #if DEBUG
+            // App Mode test hooks: LINK_HOST, LINK_PORT, LINK_PAIRING. First scene only.
+            if #available(iOS 26, *), DebugLinkHooks.claim() {
+                await DebugLinkHooks.run(model: model, registry: linkSessions) { role in
+                    openWindow(id: AppModeScene.id, value: role)
+                }
+            }
+            #endif
             #if DEBUG
             // Auto-connect for test runs: environment variables RFB_HOST, RFB_PORT, RFB_USER, RFB_PASSWORD.
             let environment = ProcessInfo.processInfo.environment
-            if let host = environment["RFB_HOST"] {
+            // Only the first scene connects: a window opened later must not start a second session.
+            if let host = environment["RFB_HOST"], DebugAutoConnect.claim() {
                 let port = UInt16(environment["RFB_PORT"] ?? "") ?? 5900
                 let username = environment["RFB_USER"] ?? ""
                 let password = environment["RFB_PASSWORD"] ?? ""
@@ -56,6 +113,7 @@ struct SessionView: View {
     @State private var bannerFrame = CGRect.zero
     /// The toolbar collapses into a small pill to make room for the Mac screen. Starts collapsed on a phone (`DeviceProfile`).
     @State private var isToolbarCollapsed: Bool
+    @State private var showsSettings = false
     /// Width of the window (points): an iPad app in Slide Over or a narrow Split View gets the phone layout.
     @State private var windowWidth = 0.0
 
@@ -71,6 +129,16 @@ struct SessionView: View {
 
     private var excludedRegions: [CGRect] {
         [toolbarFrame, keyBarFrame, bannerFrame].filter { $0 != .zero }.map { $0.insetBy(dx: -12, dy: -12) }
+    }
+
+    /// The toolbar floats at the top centre. DEBUG UI tests can move it with `SCREON_TOOLBAR_ALIGN=trailing`: XCUITest's `twoFingerTap()`
+    /// puts its two fingers on the vertical centre line at the very top and bottom of the screen view, and on an iPad the top finger
+    /// lands on the centred toolbar, so the view never sees a second touch.
+    private static var toolbarAlignment: Alignment {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["SCREON_TOOLBAR_ALIGN"] == "trailing" { return .trailing }
+        #endif
+        return .center
     }
 
     private var isCompactWindow: Bool { DeviceProfile.isCompact(windowWidth: windowWidth) }
@@ -89,8 +157,18 @@ struct SessionView: View {
         }
         .background(.black)
         .onGeometryChange(for: Double.self) { $0.size.width } action: { windowWidth = $0 }
+        // The Mac screen gets the status bar's room (it used to sit over the Mac menu bar); the home indicator fades while idle.
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
+        // The controls float over a black letterbox: the whole window is dark for the session, so the system's menus and alerts are too
+        // (`.environment(\.colorScheme)` would only darken SwiftUI views, and a menu would open light over the dark bar).
+        .preferredColorScheme(.dark)
         .onChange(of: controller.isKeyBarVisible) { _, visible in
             if !visible { keyBarFrame = .zero } // the old frame must not block touches to the remote screen
+        }
+        .sheet(isPresented: $showsSettings) {
+            SessionSettingsSheet(controller: controller, name: name)
+                .presentationDetents([.medium, .large])
         }
     }
 
@@ -110,22 +188,35 @@ struct SessionView: View {
             }
             VStack(spacing: 8) {
                 toolbar.claimingTouches(frame: $toolbarFrame)
+                    .frame(maxWidth: .infinity, alignment: Self.toolbarAlignment)
                 if controller.isStatsVisible {
                     Text(controller.statsLine)
                         .font(.caption.monospacedDigit())
+                        .foregroundStyle(Theme.onChrome)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(.ultraThinMaterial, in: Capsule())
+                        .chromePill()
                         .allowsHitTesting(false)
                         .accessibilityIdentifier("stream-stats")
+                }
+                if !NetworkMonitor.shared.snapshot.isOnline, controller.isLive {
+                    // The session cannot work without a network; say so before the connection itself notices.
+                    Label("No internet connection", systemImage: "wifi.slash")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .chromeBanner()
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier("offline-banner")
                 }
                 if let warning = controller.securityWarning {
                     Label(warning, systemImage: "exclamationmark.triangle.fill")
                         .font(.footnote)
                         .foregroundStyle(.orange)
                         .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(.vertical, 8)
+                        .chromeBanner()
                         .allowsHitTesting(false)
                         .accessibilityIdentifier("security-warning")
                 }
@@ -134,9 +225,10 @@ struct SessionView: View {
                 } else if let notice = controller.clipboard.notice {
                     Text(notice)
                         .font(.footnote)
+                        .foregroundStyle(Theme.onChrome)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: Capsule())
+                        .chromeBanner()
                         .transition(.opacity)
                         .allowsHitTesting(false)
                 }
@@ -156,14 +248,17 @@ struct SessionView: View {
             ProgressView()
             Text(controller.isApplyingQuality
                  ? String(localized: "Applying the new quality mode…")
+                 : controller.isWaitingForNetwork
+                 ? String(localized: "No internet connection. Screon reconnects to \(name) when the network is back.")
                  : String(localized: "Lost connection to \(name). Reconnecting (\(attempt)/\(total))…"))
                 .font(.footnote)
             Button("Cancel") { controller.disconnect() }
                 .font(.footnote.weight(.semibold))
         }
+        .foregroundStyle(Theme.onChrome)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(.ultraThinMaterial, in: Capsule())
+        .chromeBanner()
         .claimingTouches(frame: $bannerFrame)
         // When the banner disappears its frame must disappear too: `onGeometryChange` does not report when the view is removed, so
         // previously a strip under the toolbar (usually the Mac menu bar) stayed touch-blocked for the rest of the session after each reconnect.
@@ -179,7 +274,7 @@ struct SessionView: View {
 
     private var statusColor: Color {
         if isReconnecting { return .orange }
-        return controller.isViewOnly ? .blue : .green
+        return controller.isViewOnly ? Theme.accent : Theme.online
     }
 
     private var statusText: String {
@@ -202,10 +297,11 @@ struct SessionView: View {
                 Text(name).font(.footnote.weight(.semibold)).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption2.weight(.bold))
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(.ultraThinMaterial, in: Capsule())
+            .foregroundStyle(Theme.onChrome)
+            .padding(.horizontal, 14)
+            .frame(minHeight: Theme.Size.hit)
+            .chromePill()
+            .contentShape(Capsule())
         }
         .accessibilityLabel("Show toolbar")
         .accessibilityValue("\(name), \(statusText)")
@@ -213,12 +309,14 @@ struct SessionView: View {
     }
 
     /// The floating toolbar, laid out like Screen Sharing's: disconnect, computer name and status, common buttons, then the options menu.
+    /// Every button is a round chrome button; the keyboard and extra-keys buttons fill with the accent while they are on.
     private var fullToolbar: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 8) {
             // When the sidebar is showing it already has disconnect, keyboard and extra-keys: the toolbar stays compact and covers less of the Mac menu bar.
             if !showsSidebar {
-                Button("Disconnect from \(name)", systemImage: "xmark.circle.fill") { controller.disconnect() }
-                    .tint(.red)
+                Button { controller.disconnect() } label: { Image(systemName: "xmark") }
+                    .buttonStyle(ChromeRoundButtonStyle(isDestructive: true))
+                    .accessibilityLabel("Disconnect from \(name)")
             }
 
             Button {
@@ -229,146 +327,51 @@ struct SessionView: View {
                         Circle().fill(statusColor).frame(width: 7, height: 7)
                         Text(name).font(.subheadline.weight(.semibold)).lineLimit(1)
                     }
-                    Text(statusText).font(.caption2).foregroundStyle(.secondary)
+                    Text(statusText).font(.caption2).foregroundStyle(Theme.onChromeSecondary)
                 }
-                .frame(maxWidth: 150, alignment: .leading)
-                .foregroundStyle(.white)
+                .frame(maxWidth: 110, alignment: .leading)
+                .frame(minHeight: Theme.Size.hit)
+                .foregroundStyle(Theme.onChrome)
+                .contentShape(Rectangle())
             }
             .accessibilityLabel(String(localized: "\(name), \(statusText). Tap to collapse the toolbar"))
 
-            Divider().frame(height: 24)
-
             if !showsSidebar {
-                Button("Keyboard", systemImage: "keyboard") { controller.toggleKeyboard() }
-                    .tint(controller.isKeyboardVisible ? .blue : .white)
+                Button { controller.toggleKeyboard() } label: { Image(systemName: "keyboard") }
+                    .buttonStyle(ChromeRoundButtonStyle(isSelected: controller.isKeyboardVisible))
                     .disabled(controller.isViewOnly || !controller.isLive)
+                    .opacity(controller.isViewOnly || !controller.isLive ? 0.4 : 1)
+                    .accessibilityLabel("Keyboard")
                     .accessibilityAddTraits(controller.isKeyboardVisible ? .isSelected : [])
-                Button("Extra keys", systemImage: "command") { controller.toggleKeyBar() }
-                    .tint(controller.isKeyBarVisible ? .blue : .white)
+                Button { controller.toggleKeyBar() } label: { Image(systemName: "command") }
+                    .buttonStyle(ChromeRoundButtonStyle(isSelected: controller.isKeyBarVisible))
                     .disabled(controller.isViewOnly || !controller.isLive)
+                    .opacity(controller.isViewOnly || !controller.isLive ? 0.4 : 1)
+                    .accessibilityLabel("Extra keys")
                     .accessibilityAddTraits(controller.isKeyBarVisible ? .isSelected : [])
             }
             // "Click to drag": the left button stays down until a tap drops (or this button is tapped again).
-            Button("Drag lock", systemImage: "cursorarrow.and.square.on.square.dashed") { controller.toggleDragLock() }
-                .tint(controller.isDragLocked ? .blue : .white)
+            Button { controller.toggleDragLock() } label: { Image(systemName: "cursorarrow.and.square.on.square.dashed") }
+                .buttonStyle(ChromeRoundButtonStyle(isSelected: controller.isDragLocked))
                 .disabled(controller.isViewOnly || !controller.isLive)
+                .opacity(controller.isViewOnly || !controller.isLive ? 0.4 : 1)
+                .accessibilityLabel("Drag lock")
                 .accessibilityAddTraits(controller.isDragLocked ? .isSelected : [])
-            optionsMenu
+            optionsButton
         }
-        .labelStyle(.iconOnly)
-        .font(.title3)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(.ultraThinMaterial, in: Capsule())
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .chromePill()
         .contentShape(Capsule()) // the whole pill receives the touch, not just the icon
         .padding(.top, 4)
     }
 
-    /// The options menu, grouped like Screen Sharing's menu: control/view only, display size, clipboard, cursor.
-    private var optionsMenu: some View {
-        Menu {
-            Picker("Mode", selection: Binding(get: { controller.isViewOnly }, set: { controller.setViewOnly($0) })) {
-                Label("Take control", systemImage: "cursorarrow.click.2").tag(false)
-                Label("View only", systemImage: "eye").tag(true)
-            }
-            .pickerStyle(.inline)
-
-            Picker("Display", selection: Binding(get: { controller.displayMode }, set: { controller.setDisplayMode($0) })) {
-                Label("Fit to screen", systemImage: "arrow.down.right.and.arrow.up.left").tag(DisplayMode.fit)
-                Label("Fill screen", systemImage: "arrow.up.left.and.arrow.down.right").tag(DisplayMode.fill)
-                Label("Native pixels (1:1)", systemImage: "1.square").tag(DisplayMode.native)
-                Label("Match device resolution", systemImage: "rectangle.on.rectangle").tag(DisplayMode.device)
-            }
-            .pickerStyle(.inline)
-
-            Picker("Touch style", selection: Binding(get: { controller.touchMode }, set: { controller.setTouchMode($0) })) {
-                Label("Direct touch", systemImage: "hand.point.up.left").tag(TouchMode.directTouch)
-                Label("Trackpad", systemImage: "rectangle.and.hand.point.up.left").tag(TouchMode.trackpad)
-            }
-            .pickerStyle(.inline)
-
-            Section {
-                if controller.touchMode == .trackpad {
-                    Toggle("Tap, then drag", systemImage: "hand.tap", isOn: Binding(
-                        get: { controller.tapToDrag }, set: { controller.setTapToDrag($0) }
-                    ))
-                }
-                Toggle("Follow the pointer at screen edges", systemImage: "arrow.up.and.down.and.arrow.left.and.right", isOn: Binding(
-                    get: { controller.followsPointerAtEdges }, set: { controller.setFollowsPointerAtEdges($0) }
-                ))
-            }
-
-            Picker("Sidebar", selection: Binding(get: { controller.sidebarPosition }, set: { controller.setSidebarPosition($0) })) {
-                Label("Sidebar on the left", systemImage: "sidebar.left").tag(SidebarPosition.leading)
-                Label("Sidebar on the right", systemImage: "sidebar.right").tag(SidebarPosition.trailing)
-                Label("Hide sidebar", systemImage: "rectangle").tag(SidebarPosition.hidden)
-            }
-            .pickerStyle(.inline)
-
-            Menu("Gestures on Mac", systemImage: "hand.draw") {
-                Toggle("Smooth trackpad-style scrolling", isOn: Binding(
-                    get: { controller.smoothScroll }, set: { controller.setSmoothScroll($0) }
-                ))
-                Picker("Two-finger pinch/rotate", selection: Binding(
-                    get: { controller.pinchSendsToMac }, set: { controller.setPinchSendsToMac($0) }
-                )) {
-                    Text("Zoom the iPad view").tag(false)
-                    Text("Send to Mac").tag(true)
-                }
-                .pickerStyle(.inline)
-                if !controller.isAppleServer {
-                    Text("Only available with a Mac (macOS Screen Sharing)")
-                }
-            }
-
-            if controller.deviceProfile.supportsPencil {
-                Menu("Apple Pencil", systemImage: "applepencil") {
-                    Picker("Pencil double tap", selection: Binding(
-                        get: { controller.pencilDoubleTapAction }, set: { controller.setPencilDoubleTapAction($0) }
-                    )) {
-                        Text("Right-click").tag(PencilDoubleTapAction.secondaryClick)
-                        Text("Show/hide keyboard").tag(PencilDoubleTapAction.toggleKeyboard)
-                        Text("Do nothing").tag(PencilDoubleTapAction.nothing)
-                    }
-                    .pickerStyle(.inline)
-                    Toggle("Fingers scroll only when using the pencil", isOn: Binding(
-                        get: { controller.fingersOnlyScrollWithPencil }, set: { controller.setFingersOnlyScrollWithPencil($0) }
-                    ))
-                }
-            }
-
-            Toggle("Show Mac cursor", systemImage: "cursorarrow", isOn: Binding(
-                get: { controller.isRemoteCursorVisible }, set: { controller.setRemoteCursorVisible($0) }
-            ))
-
-            Picker("Picture quality", selection: Binding(get: { controller.qualityMode }, set: { controller.setQualityMode($0) })) {
-                Label("Automatic", systemImage: "wand.and.stars").tag(QualityMode.adaptive)
-                Label("Best quality", systemImage: "sparkles.tv").tag(QualityMode.bestQuality)
-                Label("Best performance", systemImage: "bolt").tag(QualityMode.bestPerformance)
-            }
-            .pickerStyle(.menu)
-
-            Toggle("Show stream statistics", systemImage: "gauge.with.dots.needle.33percent", isOn: Binding(
-                get: { controller.isStatsVisible }, set: { controller.setStatsVisible($0) }
-            ))
-
-            Menu("Clipboard", systemImage: "doc.on.clipboard") {
-                Button("Get clipboard from Mac", systemImage: "arrow.down.doc") { controller.clipboard.requestFromMac() }
-                Picker("Sync", selection: Binding(get: { controller.clipboard.mode }, set: { controller.clipboard.mode = $0 })) {
-                    Text("Manual").tag(ClipboardBridge.Mode.manual)
-                    Text("Automatic (⌘C, ⌘V)").tag(ClipboardBridge.Mode.shared)
-                }
-                .pickerStyle(.inline)
-            }
-
-            Section {
-                Button("Disconnect", systemImage: "xmark.circle", role: .destructive) { controller.disconnect() }
-            }
-        } label: {
-            Image(systemName: "ellipsis.circle")
-        }
-        .tint(.white)
-        .accessibilityLabel("Options")
+    /// The options button: opens the settings sheet (icon and title, current value, a menu of the others; Disconnect at the foot).
+    private var optionsButton: some View {
+        Button { showsSettings = true } label: { Image(systemName: "ellipsis") }
+            .buttonStyle(ChromeRoundButtonStyle())
+            .accessibilityLabel("Options")
+            .accessibilityIdentifier("options-button")
     }
 }
 
@@ -401,23 +404,30 @@ struct KeyBar: View {
                     Text("Automatic (⌘C, ⌘V)").tag(ClipboardBridge.Mode.shared)
                 }
             } label: {
-                Image(systemName: controller.clipboard.mode == .shared ? "doc.on.clipboard.fill" : "doc.on.clipboard")
-                    .frame(minWidth: 28)
+                // A menu is not a `Button`, so it cannot take a button style: `KeyCapLabel` is the same cap. Automatic sync is a state,
+                // so the key fills with the accent while it is on (the icon stays the same one as the other keys').
+                KeyCapLabel(systemImage: "doc.on.clipboard", isSelected: controller.clipboard.mode == .shared)
             }
-            .buttonStyle(.bordered)
             .accessibilityLabel("Clipboard mode")
+            .selectionHaptic(controller.clipboard.mode)
 
-            Button { controller.clipboard.requestFromMac() } label: {
-                Image(systemName: "arrow.down.doc").frame(minWidth: 28)
-            }
-            .buttonStyle(.bordered)
-            .accessibilityLabel("Get clipboard from Mac")
+            Button { controller.clipboard.requestFromMac() } label: { Image(systemName: "arrow.down.doc") }
+                .buttonStyle(KeyCapStyle())
+                .accessibilityLabel("Get clipboard from Mac")
 
+            // The system's own paste control (it reads the clipboard without the permission prompt): dressed like the other keys. Its
+            // icon is the system's, so the cap around it is cut to the key size and filled with the key colour.
             PasteButton(payloadType: String.self) { strings in
                 controller.clipboard.send(text: strings.first ?? "")
             }
             .labelStyle(.iconOnly)
-            .buttonBorderShape(.roundedRectangle)
+            .controlSize(.large)
+            .buttonBorderShape(.roundedRectangle(radius: Theme.Radius.key))
+            .tint(Theme.chromeRaised)
+            .foregroundStyle(Theme.onChrome)
+            .scaleEffect(1.3) // the system draws its icon small; scaled up it matches the other keys' icons, and the clip cuts the cap to size
+            .frame(width: Theme.Size.key.width, height: Theme.Size.key.height)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.key, style: .continuous))
             .accessibilityLabel("Send clipboard to Mac")
         }
     }
@@ -453,29 +463,25 @@ struct KeyBar: View {
                     ForEach(Self.modifiers, id: \.0) { modifier, symbol, name in
                         let state = controller.modifierStates[modifier] ?? .up
                         Button { controller.toggleModifier(modifier) } label: {
-                            HStack(spacing: 2) {
-                                Text(symbol)
-                                if state == .locked { Image(systemName: "lock.fill").font(.system(size: 8, weight: .bold)) }
+                            ZStack(alignment: .bottomTrailing) {
+                                KeyCapText(symbol).frame(maxWidth: .infinity, maxHeight: .infinity)
+                                if state == .locked { Image(systemName: "lock.fill").font(.system(size: 8, weight: .bold)).padding(4) }
                             }
-                            .frame(minWidth: 28)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(state == .up ? .gray : .blue)
+                        .buttonStyle(KeyCapStyle(isSelected: state != .up))
                         .accessibilityLabel(name)
                         .accessibilityValue(state == .locked ? String(localized: "Locked") : "")
                         .accessibilityAddTraits(state == .up ? [] : .isSelected)
                     }
-                    Divider().frame(height: 24)
+                    Divider().frame(height: 24).overlay(Theme.hairline)
                 }
                 holdButton
                 Divider().frame(height: 24)
                 clipboardControls
-                Divider().frame(height: 24)
+                Divider().frame(height: 24).overlay(Theme.hairline)
                 ForEach(Self.keys, id: \.0) { key, symbol, name in
-                    Button { controller.press(key) } label: {
-                        Text(symbol).frame(minWidth: 28)
-                    }
-                    .buttonStyle(.bordered)
+                    Button { controller.press(key) } label: { KeyCapText(symbol) }
+                        .buttonStyle(KeyCapStyle())
                     .accessibilityLabel(name)
                 }
             }
@@ -485,7 +491,8 @@ struct KeyBar: View {
         .fixedSize(horizontal: false, vertical: true)
         // While reconnecting, a tapped sticky key would be dropped (no session) yet still show as sticky: disable the whole bar until reconnected.
         .disabled(!controller.isLive)
-        .background(.ultraThinMaterial, in: Capsule())
+        .chromePill()
+        .clipShape(Capsule()) // keys scrolled to the ends must not stick out past the rounded ends
         .contentShape(Capsule())
         .padding(.horizontal, 12)
     }

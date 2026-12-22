@@ -17,6 +17,11 @@ let package = Package(
         .library(name: "HaloDisplay", targets: ["HaloDisplay"]),
         .library(name: "PairingKit", targets: ["PairingKit"]),
         .library(name: "LinkKit", targets: ["LinkKit"]),
+        .library(name: "LinkProtocol", targets: ["LinkProtocol"]),
+        .library(name: "LinkTransport", targets: ["LinkTransport"]),
+        .library(name: "WindowKit", targets: ["WindowKit"]),
+        .library(name: "HelperCore", targets: ["HelperCore"]),
+        .library(name: "VisualCode", targets: ["VisualCode"]),
     ],
     targets: [
         .systemLibrary(name: "CZlib", path: "Sources/CZlib"),
@@ -45,7 +50,7 @@ let package = Package(
         ),
         .target(name: "ConnectionKit", dependencies: ["Localization"], resources: [.process("Resources")]),
         .target(
-            name: "SessionKit", dependencies: ["RFBKit", "InputKit", "Localization"],
+            name: "SessionKit", dependencies: ["RFBKit", "InputKit", "ConnectionKit", "Localization"],
             resources: [.process("Resources")]
         ),
         // Halo codes: the animated optical code a device shows to pair with another. Pure logic, no UI.
@@ -56,6 +61,31 @@ let package = Package(
         .target(name: "PairingKit", dependencies: ["RFBCrypto"]),
         // Pairing over the local network: listener, client, encrypted byte stream, trust store, relay.
         .target(name: "LinkKit", dependencies: ["PairingKit", "OpticalLink", "RFBKit", "RFBCrypto"]),
+        // App Mode: wire format of the Screon link between the iPad app and the Mac helper. Pure, iOS + macOS.
+        .target(name: "LinkProtocol"),
+        // App Mode transport: QUIC/TLS over Network.framework, identities, pairing, resume. iOS + macOS.
+        .target(name: "LinkTransport", dependencies: ["LinkProtocol"]),
+        // App Mode client model: apps, windows, surfaces, coordinates, input routing. Pure logic.
+        .target(
+            name: "WindowKit", dependencies: ["LinkProtocol", "InputKit", "Localization"],
+            resources: [.process("Resources")]
+        ),
+        // App Mode Mac side: window tracking, capture, encoding, input injection, stage. macOS only (#if os(macOS)).
+        .target(
+            name: "HelperCore", dependencies: ["LinkProtocol", "LinkTransport", "Localization"],
+            resources: [.process("Resources")]
+        ),
+        // The animated pairing code (Mac side draws it, iPad side reads it): grid layout, frames, camera decoder. Pure, no UI.
+        .target(
+            name: "VisualCode",
+            swiftSettings: [.unsafeFlags(["-O"], .when(configuration: .debug))] // the decoder runs on every camera picture
+        ),
+        .executableTarget(
+            name: "mock-link-helper",
+            dependencies: ["LinkProtocol", "LinkTransport"],
+            path: "Tools/mock-link-helper",
+            exclude: ["README.md", "run_appmode_test.sh", "verify_appmode.py"]
+        ),
         .executableTarget(
             name: "rfbprobe",
             dependencies: ["RFBKit"],
@@ -69,7 +99,12 @@ let package = Package(
         .testTarget(name: "RFBKitTests", dependencies: ["RFBKit", "RFBCrypto"]),
         .testTarget(name: "RemoteDisplayTests", dependencies: ["RemoteDisplay", "RFBKit", "Localization"]),
         .testTarget(name: "InputKitTests", dependencies: ["InputKit", "RFBKit", "Localization"]),
-        .testTarget(name: "SessionKitTests", dependencies: ["SessionKit", "RFBKit", "InputKit", "CZlib", "Localization"]),
+        .testTarget(name: "SessionKitTests", dependencies: ["SessionKit", "ConnectionKit", "RFBKit", "InputKit", "CZlib", "Localization"]),
         .testTarget(name: "ConnectionKitTests", dependencies: ["ConnectionKit", "RFBKit", "Localization"]),
+        .testTarget(name: "LinkProtocolTests", dependencies: ["LinkProtocol"]),
+        .testTarget(name: "LinkTransportTests", dependencies: ["LinkTransport", "LinkProtocol"]),
+        .testTarget(name: "WindowKitTests", dependencies: ["WindowKit", "LinkProtocol", "InputKit", "Localization"]),
+        .testTarget(name: "VisualCodeTests", dependencies: ["VisualCode"]),
+        .testTarget(name: "HelperCoreTests", dependencies: ["HelperCore", "LinkProtocol", "LinkTransport", "Localization"]),
     ]
 )

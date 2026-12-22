@@ -44,16 +44,49 @@ public struct ViewportGeometry: Equatable, Sendable {
     public var remoteSize: CGSize
     public var viewSize: CGSize
     public var scaleMode: ScaleMode
+    /// Margins of the viewport the system may cover (status bar, notch or Dynamic Island, home indicator, rounded display corners).
+    /// `.fit` keeps the whole screen inside them; larger content can be dragged until its edges reach them, so nothing stays hidden.
+    public private(set) var insets: ViewportInsets = .zero
     public private(set) var zoom: Double = 1
-    /// Offset of the screen from the position centered in `visibleRect`, in points. Always clamped within `contentRect`.
+    /// Offset of the screen from the position centered in the uncovered part, in points. Always clamped within `contentRect`.
     public private(set) var pan: CGPoint = .zero
     /// See `Insets`. Change it with `updateObscuredInsets(_:)`, which keeps the pan valid.
     public private(set) var obscuredInsets = Insets.zero
+    /// Crop requested with `setSourceRect`; `nil` shows the whole remote surface.
+    private var requestedSourceRect: CGRect?
 
     public init(remoteSize: CGSize, viewSize: CGSize, scaleMode: ScaleMode = .fit) {
         self.remoteSize = remoteSize
         self.viewSize = viewSize
         self.scaleMode = scaleMode
+    }
+
+    // MARK: - Source rectangle
+
+    /// Part of the remote surface that is shown, in remote pixels. The whole surface by default. Cropping (one window out of a bigger
+    /// surface) and zoom/pan share one transform: the fit/fill scale, `contentRect` and every mapping below describe this rectangle.
+    /// A request that does not intersect the surface falls back to the whole surface; one that sticks out is clipped.
+    public var sourceRect: CGRect {
+        let whole = CGRect(origin: .zero, size: remoteSize)
+        guard let requested = requestedSourceRect else { return whole }
+        let clipped = requested.intersection(whole)
+        return (clipped.isNull || clipped.width <= 0 || clipped.height <= 0) ? whole : clipped
+    }
+
+    /// Sets the part of the remote surface to show, or `nil` for all of it. Zoom is kept, pan is re-clamped.
+    public mutating func setSourceRect(_ rect: CGRect?) {
+        requestedSourceRect = rect
+        normalisePan()
+    }
+
+    /// The source rectangle as `(u0, v0, u1, v1)` of the remote surface (v = 0 at the top), for the shader.
+    public var sourceUVRect: SIMD4<Float> {
+        guard remoteSize.width > 0, remoteSize.height > 0 else { return SIMD4(0, 0, 1, 1) }
+        let source = sourceRect
+        return SIMD4(
+            Float(source.minX / remoteSize.width), Float(source.minY / remoteSize.height),
+            Float(source.maxX / remoteSize.width), Float(source.maxY / remoteSize.height)
+        )
     }
 
     // MARK: - Scale and displayed rectangle
@@ -65,11 +98,12 @@ public struct ViewportGeometry: Equatable, Sendable {
     /// Points per Mac pixel when `zoom == 1`.
     public var baseScale: Double {
         guard !isDegenerate else { return 1 }
-        let widthRatio = viewSize.width / remoteSize.width
-        let heightRatio = viewSize.height / remoteSize.height
+        let source = sourceRect.size
         switch scaleMode {
-        case .fit: return min(widthRatio, heightRatio)
-        case .fill: return max(widthRatio, heightRatio)
+        case .fit:
+            let safe = safeSize
+            return min(safe.width / source.width, safe.height / source.height)
+        case .fill: return max(viewSize.width / source.width, viewSize.height / source.height)
         case .pixelPerfect(let screenScale): return screenScale > 0 ? 1 / screenScale : 1
         case .points: return 1
         }
@@ -78,58 +112,76 @@ public struct ViewportGeometry: Equatable, Sendable {
     /// Points per Mac pixel after zooming.
     public var scale: Double { baseScale * zoom }
 
-    /// The part of the viewport not covered by `obscuredInsets`: where the user can actually see the Mac screen.
+    /// The part of the viewport where the user can actually see the Mac screen: not covered by `obscuredInsets`, nor by the system
+    /// (`insets`). The keyboard already covers the home indicator, so the two overlap instead of adding up.
     public var visibleRect: CGRect {
-        let insets = obscuredInsets
-        return CGRect(
-            x: insets.left, y: insets.top,
-            width: max(0, viewSize.width - insets.left - insets.right),
-            height: max(0, viewSize.height - insets.top - insets.bottom)
-        )
-    }
-
-    /// Rectangle the remote screen occupies in the viewport (can be larger than the viewport when zoomed).
-    public var contentRect: CGRect {
-        let size = contentSize
-        let centered = centeredOrigin(for: size)
-        let offset = Self.clamp(pan, content: size, visible: visibleRect.size)
-        return CGRect(origin: CGPoint(x: centered.x + offset.x, y: centered.y + offset.y), size: size)
+        let left = max(insets.left, obscuredInsets.left), right = max(insets.right, obscuredInsets.right)
+        let top = max(insets.top, obscuredInsets.top), bottom = max(insets.bottom, obscuredInsets.bottom)
+        return CGRect(x: left, y: top, width: max(0, viewSize.width - left - right), height: max(0, viewSize.height - top - bottom))
     }
 
     /// The content is larger than the visible part in at least one dimension, so it can be dragged to see the hidden part.
     public var isScrollable: Bool {
-        let size = contentSize
+        let size = scaledSourceSize
         let visible = visibleRect.size
         return size.width > visible.width + 0.5 || size.height > visible.height + 0.5
     }
 
-    private var contentSize: CGSize {
-        CGSize(width: remoteSize.width * scale, height: remoteSize.height * scale)
+    /// Rectangle the shown part of the remote screen (`sourceRect`) occupies in the viewport (can be larger than the viewport when zoomed).
+    public var contentRect: CGRect {
+        let size = scaledSourceSize
+        let centred = restingOrigin(for: size)
+        return CGRect(
+            x: Self.origin(resting: centred.x, pan: pan.x, content: size.width, view: viewSize.width,
+                           system: (insets.left, insets.right), covered: (obscuredInsets.left, obscuredInsets.right)),
+            y: Self.origin(resting: centred.y, pan: pan.y, content: size.height, view: viewSize.height,
+                           system: (insets.top, insets.bottom), covered: (obscuredInsets.top, obscuredInsets.bottom)),
+            width: size.width, height: size.height
+        )
     }
 
-    /// Where the content's origin sits when it is centered in the visible part.
-    private func centeredOrigin(for size: CGSize) -> CGPoint {
-        let visible = visibleRect
-        return CGPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2)
+    private var scaledSourceSize: CGSize {
+        let source = sourceRect.size
+        return CGSize(width: source.width * scale, height: source.height * scale)
     }
 
-    /// Clamps the offset: if the screen is smaller than the visible part along an axis, keep it centered on that axis; if larger,
-    /// do not let panning reveal empty space past the edge.
-    private static func clamp(_ pan: CGPoint, content: CGSize, visible: CGSize) -> CGPoint {
-        func axis(_ value: Double, content: Double, visible: Double) -> Double {
-            let overflow = content - visible
-            guard overflow > 0 else { return 0 }
-            return min(max(value, -overflow / 2), overflow / 2)
-        }
-        return CGPoint(x: axis(pan.x, content: content.width, visible: visible.width),
-                       y: axis(pan.y, content: content.height, visible: visible.height))
+    /// The viewport without its insets; the whole viewport if the insets leave nothing. The keyboard does not count: it must not
+    /// shrink the Mac screen.
+    private var safeSize: CGSize {
+        let width = viewSize.width - insets.left - insets.right
+        let height = viewSize.height - insets.top - insets.bottom
+        return width > 0 && height > 0 ? CGSize(width: width, height: height) : viewSize
+    }
+
+    /// Where the content's origin sits when it is centered in the part the keyboard leaves uncovered. `pan` is measured from here.
+    private func restingOrigin(for size: CGSize) -> CGPoint {
+        CGPoint(
+            x: (obscuredInsets.left + viewSize.width - obscuredInsets.right - size.width) / 2,
+            y: (obscuredInsets.top + viewSize.height - obscuredInsets.bottom - size.height) / 2
+        )
+    }
+
+    /// Where the content starts along one axis, for an offset `pan` from where it rests.
+    /// - Content that fits between the margins is centred between them and does not move.
+    /// - Larger content rests centred and moves until its edges reach the margins: no empty space opens past a visible edge, yet the
+    ///   part under a status bar, notch, rounded corner or keyboard can always be dragged into view.
+    private static func origin(
+        resting: Double, pan: Double, content: Double, view: Double,
+        system: (leading: Double, trailing: Double), covered: (leading: Double, trailing: Double)
+    ) -> Double {
+        var leading = max(system.leading, covered.leading), trailing = max(system.trailing, covered.trailing)
+        // System margins that cover everything (or a view not laid out yet, size 0) are ignored.
+        if view - leading - trailing <= 0 { (leading, trailing) = covered }
+        let safe = view - leading - trailing
+        if content <= safe { return leading + (safe - content) / 2 }
+        return min(max(resting + pan, view - trailing - content), leading)
     }
 
     // MARK: - Operations
 
     /// Pans the content by `delta` (points).
     public mutating func pan(by delta: CGPoint) {
-        pan = CGPoint(x: contentOffset.x + delta.x, y: contentOffset.y + delta.y)
+        pan = CGPoint(x: pan.x + delta.x, y: pan.y + delta.y)
         normalisePan()
     }
 
@@ -138,8 +190,10 @@ public struct ViewportGeometry: Equatable, Sendable {
         let anchor = remotePoint(forView: focus)
         zoom = min(max(value, Self.zoomRange.lowerBound), Self.zoomRange.upperBound)
 
-        let centered = centeredOrigin(for: contentSize)
-        let desiredOrigin = CGPoint(x: focus.x - anchor.x * scale, y: focus.y - anchor.y * scale)
+        let size = scaledSourceSize
+        let source = sourceRect
+        let centered = restingOrigin(for: size)
+        let desiredOrigin = CGPoint(x: focus.x - (anchor.x - source.minX) * scale, y: focus.y - (anchor.y - source.minY) * scale)
         pan = CGPoint(x: desiredOrigin.x - centered.x, y: desiredOrigin.y - centered.y)
         normalisePan()
     }
@@ -161,6 +215,12 @@ public struct ViewportGeometry: Equatable, Sendable {
         normalisePan()
     }
 
+    /// Updates the margins the system may cover (safe area, display corners), keeping the pan valid.
+    public mutating func updateInsets(_ newInsets: ViewportInsets) {
+        insets = newInsets
+        normalisePan()
+    }
+
     /// Updates the remote screen size (the server changed resolution).
     public mutating func updateRemoteSize(_ size: CGSize) {
         remoteSize = size
@@ -173,7 +233,7 @@ public struct ViewportGeometry: Equatable, Sendable {
         let origin = contentRect.origin
         obscuredInsets = insets
         // Keep the content where it was: re-express the same origin relative to the new centered position, then clamp.
-        let centered = centeredOrigin(for: contentSize)
+        let centered = restingOrigin(for: scaledSourceSize)
         pan = CGPoint(x: origin.x - centered.x, y: origin.y - centered.y)
         normalisePan()
     }
@@ -207,12 +267,11 @@ public struct ViewportGeometry: Equatable, Sendable {
         reveal(viewPoint: viewPoint(forRemote: CGPoint(x: Double(pixel.x) + 0.5, y: Double(pixel.y) + 0.5)), margin: margin)
     }
 
-    private var contentOffset: CGPoint {
-        Self.clamp(pan, content: contentSize, visible: visibleRect.size)
-    }
-
+    /// Stores the pan that is actually applied, so dragging back from past an edge responds at once.
     private mutating func normalisePan() {
-        pan = contentOffset
+        let rect = contentRect
+        let resting = restingOrigin(for: rect.size)
+        pan = CGPoint(x: rect.minX - resting.x, y: rect.minY - resting.y)
     }
 
     // MARK: - Coordinate conversion
@@ -221,13 +280,15 @@ public struct ViewportGeometry: Equatable, Sendable {
     public func remotePoint(forView point: CGPoint) -> CGPoint {
         let rect = contentRect
         let scale = self.scale
-        return CGPoint(x: (point.x - rect.minX) / scale, y: (point.y - rect.minY) / scale)
+        let source = sourceRect
+        return CGPoint(x: source.minX + (point.x - rect.minX) / scale, y: source.minY + (point.y - rect.minY) / scale)
     }
 
     /// Point on the remote screen → point in the viewport.
     public func viewPoint(forRemote point: CGPoint) -> CGPoint {
         let rect = contentRect
-        return CGPoint(x: rect.minX + point.x * scale, y: rect.minY + point.y * scale)
+        let source = sourceRect
+        return CGPoint(x: rect.minX + (point.x - source.minX) * scale, y: rect.minY + (point.y - source.minY) * scale)
     }
 
     /// Mac pixel under a point in the viewport.
@@ -238,16 +299,19 @@ public struct ViewportGeometry: Equatable, Sendable {
         let remote = remotePoint(forView: point)
         let x = Int(remote.x.rounded(.down))
         let y = Int(remote.y.rounded(.down))
-        let maxX = Int(remoteSize.width) - 1
-        let maxY = Int(remoteSize.height) - 1
-        if (0...maxX).contains(x) && (0...maxY).contains(y) { return (x, y) }
+        let source = sourceRect
+        let minX = Int(source.minX.rounded(.down))
+        let minY = Int(source.minY.rounded(.down))
+        let maxX = Int(source.maxX.rounded(.up)) - 1
+        let maxY = Int(source.maxY.rounded(.up)) - 1
+        if (minX...maxX).contains(x) && (minY...maxY).contains(y) { return (x, y) }
         guard clamped else { return nil }
-        return (min(max(x, 0), maxX), min(max(y, 0), maxY))
+        return (min(max(x, minX), maxX), min(max(y, minY), maxY))
     }
 
-    // MARK: - Cho GPU
+    // MARK: - For the GPU
 
-    /// Rectangle of the remote screen in the device's normalized coordinates (-1...1, y axis pointing UP):
+    /// Rectangle of the shown part of the remote screen (`sourceRect`) in the device's normalized coordinates (-1...1, y axis pointing UP):
     /// `(left, bottom, right, top)`.
     public var normalizedDeviceRect: SIMD4<Float> {
         guard viewSize.width > 0, viewSize.height > 0 else { return SIMD4(-1, -1, 1, 1) }
@@ -258,6 +322,58 @@ public struct ViewportGeometry: Equatable, Sendable {
             Float(2 * rect.maxX / viewSize.width - 1),
             Float(1 - 2 * rect.minY / viewSize.height)
         )
+    }
+}
+
+/// Margins of a viewport in points.
+public struct ViewportInsets: Equatable, Sendable {
+    public var top: Double
+    public var left: Double
+    public var bottom: Double
+    public var right: Double
+
+    public static let zero = ViewportInsets(top: 0, left: 0, bottom: 0, right: 0)
+
+    public init(top: Double, left: Double, bottom: Double, right: Double) {
+        self.top = top
+        self.left = left
+        self.bottom = bottom
+        self.right = right
+    }
+
+    /// Which edges of a view lie on the edges of the physical display.
+    public struct DisplayEdges: OptionSet, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static let top = DisplayEdges(rawValue: 1 << 0)
+        public static let left = DisplayEdges(rawValue: 1 << 1)
+        public static let bottom = DisplayEdges(rawValue: 1 << 2)
+        public static let right = DisplayEdges(rawValue: 1 << 3)
+        public static let all: DisplayEdges = [.top, .left, .bottom, .right]
+    }
+
+    /// Grows these insets so no corner of the content can sit under a rounded display corner of `radius` points.
+    ///
+    /// A corner of the view is rounded only where two of its edges lie on the display's edges. It is already clear when either inset
+    /// beside it reaches `radius` (a status bar, a notch). Otherwise one of the two grows to `radius`: the axis on which the content
+    /// leaves empty space anyway (`contentAspect` against the view's), so fitting the Mac screen usually costs no size at all.
+    public func avoidingRoundedCorners(radius: Double, edges: DisplayEdges, viewSize: CGSize, contentAspect: Double) -> ViewportInsets {
+        guard radius > 0, viewSize.width > 0, viewSize.height > 0 else { return self }
+        // Wider content than the view leaves room above and below it: grow top/bottom. Taller content: grow left/right.
+        let growVertical = contentAspect >= viewSize.width / viewSize.height
+        var result = self
+        for (vertical, horizontal) in [(DisplayEdges.top, DisplayEdges.left), (.top, .right), (.bottom, .left), (.bottom, .right)] {
+            guard edges.contains(vertical), edges.contains(horizontal) else { continue }
+            let verticalInset = vertical == .top ? result.top : result.bottom
+            let horizontalInset = horizontal == .left ? result.left : result.right
+            guard max(verticalInset, horizontalInset) < radius else { continue }
+            if growVertical {
+                if vertical == .top { result.top = radius } else { result.bottom = radius }
+            } else {
+                if horizontal == .left { result.left = radius } else { result.right = radius }
+            }
+        }
+        return result
     }
 }
 

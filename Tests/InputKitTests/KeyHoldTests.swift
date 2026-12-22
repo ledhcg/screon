@@ -21,23 +21,25 @@ struct KeyHoldTests {
         #expect(hold.state == .armed)
         let space = KeyboardState.typing(" ")
         let result3 = hold.capture(space, label: "␣")
-        #expect(result3 == [key(true, 0x20)])
+        #expect(result3?.rfb == [key(true, 0x20)])
         #expect(hold.state == .holding(keysyms: [0x20], label: "␣"))
         let result4 = hold.capture(space, label: "␣")
         #expect(result4 == nil, "only the first key is held; later keys type normally")
         let result5 = hold.toggle()
-        #expect(result5 == [key(false, 0x20)])
+        #expect(result5.rfb == [key(false, 0x20)])
         #expect(hold.state == .off)
     }
 
     @Test func aCapitalHoldsShiftTooAndReleasesItLast() {
         var hold = KeyHold()
         _ = hold.toggle()
-        let shiftA: [ClientMessage] = [key(true, 0xFFE1), key(true, 0x41), key(false, 0x41), key(false, 0xFFE1)]
+        let shiftA: [InputIntent] = [
+            .key(0xFFE1, isDown: true), .key(0x41, isDown: true), .key(0x41, isDown: false), .key(0xFFE1, isDown: false),
+        ]
         let result6 = hold.capture(shiftA, label: "A")
-        #expect(result6 == [key(true, 0xFFE1), key(true, 0x41)])
+        #expect(result6?.rfb == [key(true, 0xFFE1), key(true, 0x41)])
         let result7 = hold.releaseAll()
-        #expect(result7 == [key(false, 0x41), key(false, 0xFFE1)])
+        #expect(result7.rfb == [key(false, 0x41), key(false, 0xFFE1)])
     }
 
     @Test func armingTwiceCancels() {
@@ -52,7 +54,7 @@ struct KeyHoldTests {
         var hold = KeyHold()
         _ = hold.toggle()
         let result9 = hold.capture([], label: "🙂")
-        #expect(result9 == [])
+        #expect(result9?.rfb == [])
         #expect(hold.state == .armed)
     }
 

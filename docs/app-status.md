@@ -1,6 +1,7 @@
 # iPhone/iPad app status
 
 Updated: 2026-12-22. The app is named **Screon**, version **1.0.0** (build 6), and its bundle id is `com.ledinhcuong.screon`.
+Updated: 2026-10-16 (0.3.0 build 7, TestFlight beta with App Mode). The app is named **Screon** and its bundle id is `com.ledinhcuong.screon`.
 
 ## Localization
 
@@ -70,6 +71,7 @@ The first attempt on the iPad reported `NWError 50` (`ENETDOWN`, "Network is dow
 | A real Mac screen is displayed, with continuous updates | App in the simulator connected to a real `screensharingd`, content seen changing between captures |
 | GPU drawing matches the CPU coordinate transform | Real Metal test reading pixels back (`FramebufferRendererTests`), including when zooming and panning |
 | One-finger tap, double tap, two-finger tap (right click), press-and-hold then drag | XCUITest + fake server: 13 checks match |
+| The same runners on an iPad Pro 11-inch (M5) simulator, iOS 26 | `run_input_test.sh` 13 checks match; `run_gesture_test.sh`, `run_keyboard_test.sh`, `run_cursor_test.sh` ALL MATCH. The right-click check used to fail on iPad only because of the test: XCUITest's `twoFingerTap()` puts one finger at the top centre of the view, where the iPad's centred toolbar is, so the view saw one touch (measured: `touchesBegan` had 1 touch while the event had 2). The test now launches with DEBUG `SCREON_TOOLBAR_ALIGN=trailing`. Not a product bug: InputKit/ScreonView were not changed. |
 | Virtual keyboard (`A`, `b`, Return), no stuck keys | As above |
 | The send queue keeps the right order (press before release) | 4 tests, 200 event pairs |
 | **Real iPad**: one-finger tap at the right coordinates | The fake server received (201,220), (599,449), (300,399) for targets (200,220), (600,450), (300,400): off by ≤ 1 Mac pixel |
@@ -288,6 +290,181 @@ See [Orb v2 results](orb-v2-plan.md) for synthetic scan latency and distance lim
 - An RFB session through the helper tunnel has not been run end to end (each half is tested separately).
 - Photosensitivity safety of the halo has not been measured.
 
+## App Mode (beta) overview
+
+App Mode shows individual Mac windows as iPad windows through the Screon Helper (see `docs/app-mode-implementation-plan.md`).
+It requires iPadOS/iOS 26; RFB mode is unchanged.
+
+Implemented and covered by `swift test` with fakes or on `127.0.0.1` (no permissions, no real Mac, no iPad):
+
+- `LinkProtocol`: framing, message codecs with bounds, malicious-input tests (`LinkProtocolTests`).
+- `LinkTransport`: QUIC and TCP+TLS wires, pinned mutual TLS, pairing, resume, revoke, backpressure (details in the next section).
+- `WindowKit`: iPad-side window model and input glue (`WindowKitTests`).
+- `HelperCore`: helper logic behind protocols with fakes: input injector, stage, pasteboard bridge, file inbox
+  (`HelperCoreTests`). The `Helper/` app target and `Tools/mock-link-helper` are exercised only by build and loopback runs.
+
+Not yet verified (nothing below has run on a real Mac or iPad; spike ids refer to the plan, section 4):
+
+- S1 Remote Desktop privacy category on macOS 27, S2 monthly Screen Recording re-approval and the persistent-capture entitlement.
+- S3 per-window `SCStream` scaling, S4 HEVC encode latency, S5 iPad decode with concurrent sessions.
+- S6 QUIC over real Wi-Fi and the Local Network prompt, S7 mutual TLS with identities on real iOS/macOS (partly done on macOS loopback).
+- S8 `CGVirtualDisplay` stage stability, S9 input into non-front windows, tablet events, Unicode and secure input, S10 AX coverage
+  on real apps, S11 child windows, menus, full screen, other Spaces.
+- Signed, notarized helper builds and the update manifest: the workflow and scripts exist (`.github/workflows/helper-release.yml`, `scripts/`) but have never run; they need the Developer ID secrets and the real update public key.
+
+## App Mode transport (`LinkTransport`, macOS loopback tests only)
+
+Verified by `swift test` on 127.0.0.1 with identities generated per run (tests `LoopbackTests`, `MaliciousPeerTests`,
+`BackpressureTests`, `SessionMachineTests`, `TransportPureTests`), over QUIC and over the TCP+TLS fallback:
+
+- QR pairing, SAS pairing, reconnect by pinned SPKI, session resume with a single-use token, revoke while connected,
+  "ask before each session", close codes, session replacement, automatic QUIC to TCP fallback.
+- The session limit (`maxSessions`) is checked when the handshake commits, before `welcome` and atomically with admission (slots are
+  held by live sessions and by committed handshakes that are not registered yet; the same device replacing its own session does
+  not count against itself). `SessionLimitTests`: a paired device over the limit gets close code 9 `tooManySessions` and is never
+  welcomed, a new pairing over the limit is denied `busy` and not stored, the same device can still replace its own session.
+  `HelperService`'s own `maxSessions` check (HelperCore) is unchanged.
+- Three window streams carrying 150 KB frames concurrently, in order; input moves coalesced while presses/releases survive;
+  video queue drops to the next key frame when the receiver stalls and reports it.
+- Hostile peer: garbage, oversized/unknown frames, bad preambles, wrong stream or direction, wrong stream ids, silent
+  connections; the connection is closed and the server keeps serving.
+- Not verified: anything on a real iPad/iOS, Keychain-backed identities, Wi-Fi behaviour, Local Network prompt, throughput over
+  time. Test identities use `SecIdentityCreate` (a Security function missing from the public headers; tests only) and fall back to a temporary keychain if it is missing.
+
+## App Mode iPad core (M5 I2, I4, I6, I7)
+
+Verified (`swift test`, macOS; `ScreonAppTests` in the simulator; iOS build):
+
+- Pure session logic in `WindowKit` (`SessionLogicTests`): per-window stats deltas (including a decoder reset and absurd values),
+  at most two key frame requests per second per window with the last request never lost, subscribe/pause/resume/reconnect
+  state machine, frame sequence gaps across the 2^32 wrap, LTR acknowledgements, and the overlay shown for every connection and
+  helper state (connecting, reconnecting, window closed, app quit, Mac locked, missing permission, secure input banner, version
+  mismatch, device revoked, identity changed, declined, replaced, lost).
+- Child surface and cursor pictures (`BGRAImageDecoderTests`): only the declared PNG or JPEG, exactly one image, decoded size equal
+  to its header, bounded before allocation; hostile hotspots do not trap.
+- App glue (`AppModeGlueTests`): link errors stop `ReconnectPolicy` when permanent and are retried when transient, error to window
+  message mapping, typed text splitting, the Keychain pin store.
+- Not verified: everything that needs a Mac helper or an iPad. `AppModeConnection` against a real or mock helper, decoding real
+  video, drawing, touch and pencil input, Telex composition through the on-screen and hardware keyboards, the camera scan, the
+  Local Network prompt, Stage Manager behaviour. The mock helper (`Tools/mock-link-helper`) did not exist yet, so the DEBUG hooks
+  (`LINK_HOST`, `LINK_PORT`, `LINK_PAIRING`) have not been exercised either.
+
+## Screon Helper app (M4, `Helper/`)
+
+Built: `Helper/project.yml` (XcodeGen, macOS 15, `LSUIElement`, Hardened Runtime, no App Sandbox) and a SwiftUI menu bar app:
+status and issues from `HelperStatus`, connected iPads (disconnect), paired iPads (rename, revoke), "Pair New iPad" (QR from
+`makePairingQRPayload` with the Mac's `.local` name and LAN addresses as hints, expiry countdown, new code), "Pair Without Camera"
+(SAS window), settings (ask before each session, virtual display, audio switch, open at login through `SMAppService`, automatic
+update check), a setup window with a live checklist (Accessibility, input posting, Screen Recording / Remote Desktop, Local Network,
+deep links, "Restart Helper"), a single-instance guard, and a floating approval window (six digits for SAS) followed by
+LocalAuthentication; any failure, cancel or timeout denies. English with a `vi.lproj` translation.
+
+Verified:
+
+- `swift test` (`FilePairedDeviceStoreTests`): persistence across instances, mode 0600 file in a 0700 folder, atomic write without
+  leftovers, revoke, rename, name and count caps, corrupt / oversized / symlinked / wrong-version files start empty, a failed
+  save does not trust the device.
+- `swift test` (`SemanticVersionTests`, `UpdateVerifierTests`, `UpdateCheckerTests`): semver ordering, Ed25519 verification before
+  parsing, bad / foreign / tampered signatures, oversized manifest and signature, non-HTTPS and credentialed URLs, malformed
+  fields, downgrade and replay (not newer than the running version), minimum macOS, placeholder public key never reaches the
+  network, `.sig` next to the manifest.
+- `xcodebuild -project Helper/ScreonHelper.xcodeproj -scheme ScreonHelper -destination 'generic/platform=macOS'
+  CODE_SIGNING_ALLOWED=NO build` succeeds in Swift 6 mode without warnings from the helper sources.
+
+Not verified (needs a signed build, real permissions or a person at the Mac):
+
+- Launching the app, the menu bar popover, the setup and pairing windows, the approval window with Touch ID, QR scanning from a real iPad.
+- Keychain identity creation (`KeychainIdentityStore` with the file-based keychain; needs a signed app), the Local Network prompt,
+  `SMAppService` registration, Accessibility / Screen Recording grants and whether they need a relaunch.
+- The update check against GitHub: the public key in `Helper/project.yml` is a placeholder, so the check reports "not set up".
+- The audio switch is stored and passed to the service; with it on and the capability negotiated, audio is sent as `pcm16`
+  (see the media section below). Not heard on a device yet.
+
+## App Mode media and data (M7 D1 to D5, protocol reconciliation)
+
+Verified (`swift test`, macOS, fakes; iOS build for the simulator):
+
+- Protocol: `pcm16`/`aacEld`, `secureInput(active:)`, `window.subscribeFailed` in the codec, round-trip, truncation, malicious-enum
+  and fuzz tests (every message type has a sample).
+- Helper: held input is per session (`InputInjectorTests`, `HelperServiceTests`: ending one session releases only its own keys and
+  buttons; a key two sessions hold stays down until the last lets go); keysym keys (`KeysymMappingTests`, US layout, Unicode
+  fallback, hostile keysyms dropped); `subscribeFailed` for unknown window and limit; `secureInput(active: false)` when it ends;
+  audio config is `pcm16`.
+- iPad pure logic (`WindowKitTests`): jitter estimate and 20 to 40 ms target, drift policy rate limit, ring buffer wrap and overflow,
+  playout (silence until the target is buffered, fade out on underrun and refill before restart, burst trim, mute, drift drop and
+  repeat), mute-by-scene rule; clipboard sync rules (offers carry types only, concealed content never sent, Mac offers requested
+  only after a copy shortcut or on focus, one answer per request, format and size checks, sensitive text local and expiring);
+  file sender (contiguous chunks, SHA-256, barrier every 2 MiB, busy retry, cancel, file that changes size, name sanitising);
+  Main 10 detection from the HEVC SPS.
+- `InputKitTests`: pencil strokes with a sample become `tablet` intents (pressure floor so a light touch still presses, tilt from
+  altitude and azimuth, non-finite inputs safe); the RFB golden corpus is unchanged.
+- `ConnectionKitTests`: per-computer settings decode from files without them and from unknown values.
+
+Not verified (needs a Mac helper and an iPad, nothing here has played a sound, dropped a file or drawn a stroke on a device):
+
+- Real playback through `AVAudioEngine` (`AppAudioPlayer`): glitch rate on Wi-Fi, route changes and interruptions, whether the
+  float conversion and the unfair lock in the render callback are good enough under load, the mixer with several apps. AAC-ELD is
+  not implemented (the iPad ignores such a stream). The glitch counters exist (`AppModeConnection.audioStats`) but no screen shows them.
+- Clipboard: the iOS "allow paste" prompt on the first read, the 150 ms hold before a pasted key (`AppWindowView`), Universal
+  Clipboard interaction, concealed-type detection on real password managers.
+- File drop: `UIDropInteraction` with Files, Photos and other apps; large files; the Mac side opening a file with the target app.
+  The iPad is not told whether the Mac accepted the file (no acknowledgement message).
+- Apple Pencil: force, altitude and azimuth values from `UITouch`, hover (`zOffset`, `altitudeAngle`) on an iPad with Pencil hover,
+  tablet events in drawing apps (spike S9 on the Mac).
+- Quality settings: only checked that they reach `window.subscribe`; the effect on bitrate needs the real helper. 10-bit video:
+  the iPad now decodes Main 10 and advertises the capability when allowed, but the helper encoder does not produce it yet.
+- The Streaming settings sheet and the file transfer list have no UI tests.
+## App Mode launcher and multi-window experience (M6 W1-W7)
+
+Verified (`swift test`; `Tools/mock-link-helper/run_appmode_test.sh` on the iPad simulator, iOS 26.5 and iOS 27.0, mock helper only):
+
+- Pure logic in `WindowKit` (`SceneLogicTests`): icon cache bounds and least-recently-used eviction, resize debounce with warm-up,
+  size limits from the Mac window, the window reference (live id plus hint, hostile text refused) and re-binding after a helper
+  restart (`SceneBindings.revalidate`), launcher listing and search, app open plans, new-window policy and badges, window
+  switcher, menu paths and key equivalents (reserved shortcuts, duplicate and disabled items, ⌘W policy), menu tree cache.
+- End to end against the mock helper (`AppModeUITests`, then `verify_appmode.py` on the helper's log): QR pairing, the launcher
+  lists the three apps with icons fetched through `apps.icon`, tapping an app activates it and opens its window in a new scene,
+  video appears, a tap reaches the helper as pointer events, typed text arrives, Menus > File > New arrives as
+  `menu.press([0, 0])`, "Resize Mac window to fit" arrives as `window.setFrame`, "Close Mac window" as `window.command(close)`, the
+  placeholder appears and Close destroys the iPad scene; the launcher search filters the list.
+- Not verified: the iPadOS menu bar (`UIMainMenuSystem`, only that the app launches with it), key equivalents as `UIKeyCommand`
+  with a hardware keyboard, resizing by dragging a Stage Manager window (the debounce is unit tested, the system resize signal is
+  not exercised), tabs-in-one-window, opening several scenes at once, external displays, the iPhone window switcher (built, not run
+  on an iPhone simulator), restoration after a relaunch. The mock helper only answers `apps.list` with the running apps.
+- The App Mode UI test runs over **QUIC** in the iPad simulator (iOS 26+, loopback), including the client-opened one-way input
+  stream: `run_appmode_test.sh` asserts that every session in the helper log has `transport: quic` and that pointer and text
+  events arrived. An earlier note that this failed with "Network is down" could not be reproduced on the current code (see
+  plan §13, S6); real iPad QUIC input is still not verified. `LINK_TRANSPORT=tcp` remains as a DEBUG hook to test the fallback.
+
+## Not yet verified, do not treat as done
+
+- **Design system, looked at on a device**: the new chrome (dark opaque bars, round buttons, key caps, Windows sheet) and the rounded Mac
+  picture are covered by build, unit tests (real-GPU corner tests) and UI tests on the simulator, but have not been looked at on a real
+  iPhone or iPad over a bright and a dark Mac screen. The corner radius of a Mac window (14 Mac points) is an estimate: a window with a
+  bigger radius may still show a sliver of the wedge.
+- **Settings sheet, Menus sheet, extra keys, haptics, on a device**: the "…" sheet (Screen Sharing and App Mode), the Mac app's Menus
+  sheet, the uniform 44 × 40 keys and the red disconnect buttons were looked at in simulator screenshots (iPhone) and exercised by UI
+  tests (every option of Mode, Display, Sidebar and Picture quality is set through the sheet; in the App Mode end-to-end run the
+  menu item File > New, "Resize Mac window to fit" and "Close Mac window" reach the fake helper through the new sheets). Not
+  verified: the haptics themselves (a simulator has no Taptic Engine), the look on an iPad, the Menus sheet with a real Mac app's
+  large menus, and the system Paste key's icon next to the other keys (it draws its own icon, scaled to match). The iPad App Mode
+  run still reports 0 pointer and 0 key events at the helper, the same as before these changes. In UI tests, a tap on the dimmed area
+  that closes a sheet swallows the next tap on the toolbar (dragging the sheet down does not): not reproduced by hand.
+- **Tailscale on a real tailnet**: address and name recognition, the device-list parser (`TailscaleAPI.parse`, against a hand-written
+  sample of the API's JSON), the request (header, host) and the probes (a real loopback port) are tested. Not tried: a real
+  Tailscale API token, a real tailnet, the iOS Tailscale app being connected or not while the list is on screen, probes over a tunnel.
+  The device-list fields were written from the API's documentation, not from a recorded answer.
+- **Network following and Tailscale detection**: the decisions are unit-tested (`NetworkConditionsTests`: Tailscale address and
+  name recognition, prechecks, host order, recovery after link changes and outages; `SessionLogicTests` for the new overlays).
+  The live parts (`NWPathMonitor`, the `utun` address read on the device, switching Wi-Fi/mobile data, Tailscale connecting and
+  disconnecting) have not been tried on a real iPhone or iPad.
+- **Safe-area and display-corner layout of the Mac screen**: the inset maths is unit-tested (`ViewportInsetTests`, `RoundedCornerInsetTests`)
+  but has not been looked at on a real iPhone or iPad. The display corner radius is an estimate (18 pt iPad, 47 pt iPhone): iOS has no public value.
+- **App Mode window corners**: the black letterbox assumes ScreenCaptureKit fills a window's transparent corners with its background colour
+  (now set to black explicitly). Not yet seen on a real Mac/iPad pair.
+- **App Mode dead-link detection and window-stream replacement**: the QUIC end-of-stream (ENODATA) fix and stream replacement are covered by
+  `LoopbackTests.replacingAWindowStreamKeepsTheLinkUp` on 127.0.0.1 (QUIC and TCP, 10/10 runs); the ping timeout has no automated test and has
+  not been tried with a real Wi-Fi drop.
 - **No real mouse/keys have been sent to a real Mac from this machine** (it is a working machine). Every input check on a real device used the fake server. It is also **unknown** whether the Apple server understands `Meta_L` (0xFFE7) as the Command key (see `KeysymMapper.commandLeft`). The app sends exactly `Meta_L`, measured with the fake server. A trial with a person sitting next to it is needed.
 - **Two-finger scroll and pinch to zoom** on a real device: Device Hub does not turn mouse scroll or pinch into touch gestures, so there are only `TouchMapper` unit tests.
 - **Typing Vietnamese / Unicode** (keysym `0x01000000 + code`): the computer-use typing tool cannot emit these characters (it sends keycode 0 = `a`). A person typing on the iPad is needed, and it must be learned whether the Apple server accepts this keysym form.
@@ -383,3 +560,26 @@ address from `TEST_RUNNER_RFB_TEST_HOST` (default `127.0.0.1`) so they also run 
 iOS 1.0.0 (7) uploaded successfully and appeared as Processing in TestFlight.
 Screon Link 1.0.0 (2) was archived, installed in /Applications and launched.
 See [Orb v2 verification and distribution](orb-v2-plan.md).
+## Menus, window layout, pairing look and tokens (Unreleased)
+
+Verified (`swift test`; iOS build for the simulator; Helper build for macOS; `ScreonAppTests` in the simulator):
+- The iPad offers the `menus` capability in `hello` (`AppModeGlueTests.theIPadOffersMenusToTheHelper`). Before, the helper ignored every menu request.
+- The Keychain tests of `ScreonAppTests` fail with status -34018 when the app is built with `CODE_SIGNING_ALLOWED=NO` (no entitlement); this is not caused by a code change.
+
+Not verified (nothing below has been looked at on an iPhone, an iPad or the Mac):
+- Whether the zoomed, cropped picture after a Mac window resize is gone. The cause found by reading the code is a stream layout applied to a
+  picture of another size; a real resize on an iPad and an iPhone is needed to confirm.
+- The Menus sheet and the menu bar against a real Mac app (needs Accessibility for the helper).
+- The camera screen of pairing (viewfinder, light, haptic, check mark), the grid launcher on iPad, the window sheet with icons and swipe to Close,
+  and the Tailscale token rows, in light and dark and on both device sizes.
+- The helper's pairing window (particle cloud, glowing frame): its look, its CPU use while animating, and that an iPhone still reads the code.
+
+## Visual pairing code (Unreleased)
+
+Verified (`swift test`, `VisualCodeTests`, 20 tests): layout, encode and parse for 1 to 1344 bytes, refusal of malformed frames, assembling
+in any order, synthetic pictures (cell 6 to 14 px, quarter turns, tilt, blur, noise, uneven light), 40 random views at least 95 % read, hostile
+pictures. The Helper's own SwiftUI drawing (`VisualCodeView`) was rendered offscreen and decoded: 3 of 3 frames down to about 3.5 px per cell.
+The iOS app and the Helper build.
+
+Not verified: a real camera pointed at a real screen (moiré, auto exposure, brightness, hand shake), the animation's CPU use on the Mac,
+the rotation of the code every 60 seconds with a real iPad mid-scan, and the camera reader's CPU use and heat on an iPad.

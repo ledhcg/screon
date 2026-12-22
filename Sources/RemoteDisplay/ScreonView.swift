@@ -13,13 +13,14 @@ public protocol ScreonViewDelegate: AnyObject {
 ///
 /// - Display: pinch to zoom, drag to see the off-screen part when zoomed in.
 /// - Input: touch gestures are converted to mouse events by `InputKit.TouchMapper`, keys are converted to keysyms by `KeyboardState`.
-/// Every outgoing message goes through `onInput`, which the view's user connects to `RFBSession.post`.
+/// Everything the user does leaves as protocol-neutral `InputIntent`s through `onIntents`; the owner encodes them for its protocol
+/// (`RFBInputEncoder` for Screen Sharing) and sends them.
 @MainActor
 public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDelegate, UIKeyInput {
     public weak var geometryDelegate: ScreonViewDelegate?
 
-    /// Receives every mouse/key message to send to the Mac, in order.
-    public var onInput: (([ClientMessage]) -> Void)?
+    /// Receives every pointer, scroll, gesture and key intent to send to the Mac, in order.
+    public var onIntents: (([InputIntent]) -> Void)?
 
     public private(set) var geometry = ViewportGeometry(remoteSize: .zero, viewSize: .zero)
     private var renderer: FramebufferRenderer?
@@ -90,9 +91,10 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         delegate = self
         isMultipleTouchEnabled = true
         backgroundColor = .black
-        // When returning to the app (from background, a system dialog, a menu...), take keyboard focus back, otherwise the hardware keyboard stops arriving.
+        // When this window's scene becomes active again (from background, a system dialog, a menu...), take keyboard focus back, otherwise the
+        // hardware keyboard stops arriving. Per scene, not per app: another window of the app activating must not move focus here.
         NotificationCenter.default.addObserver(
-            self, selector: #selector(reclaimKeyboardFocus), name: UIApplication.didBecomeActiveNotification, object: nil
+            self, selector: #selector(sceneDidActivate(_:)), name: UIScene.didActivateNotification, object: nil
         )
 
         // A single accessibility element that allows direct interaction (VoiceOver does not intercept touch gestures).
@@ -103,7 +105,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
 
         if let device {
             renderer = try? FramebufferRenderer(device: device, colorPixelFormat: colorPixelFormat)
-            renderer?.setCursor(.defaultArrow) // used temporarily until the server sends the real cursor image
+            setCursor(.defaultArrow) // used temporarily until the server sends the real cursor image
         }
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
@@ -165,9 +167,10 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         addInteraction(UIPointerInteraction(delegate: self))
         addInteraction(UIPencilInteraction(delegate: self))
 
-        // On backgrounding or focus loss, release all keys and mouse buttons so the Mac is not left stuck (for example Command never released).
+        // When this window's scene deactivates (backgrounding, focus moving to another window), release all keys and mouse buttons so the Mac is
+        // not left stuck (for example Command never released). Per scene, so one window going inactive does not release input in another.
         NotificationCenter.default.addObserver(
-            self, selector: #selector(releaseAllInput), name: UIApplication.willResignActiveNotification, object: nil
+            self, selector: #selector(sceneWillDeactivate(_:)), name: UIScene.willDeactivateNotification, object: nil
         )
         // The on-screen keyboard covers the bottom of the view: treat that part as off screen so the Mac screen can be pushed up above it.
         NotificationCenter.default.addObserver(
@@ -187,6 +190,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         let size = CGSize(width: framebuffer.width, height: framebuffer.height)
         if geometry.remoteSize != size {
             geometry.updateRemoteSize(size)
+            geometry.updateInsets(systemInsets) // which side gets room for the display corners depends on the Mac's aspect ratio
             geometryChanged() // notify both the delegate and the accessibility value (the displayed size changes with the Mac size)
         }
         requestFrame()
@@ -195,8 +199,17 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     /// Sets the cursor image sent by the server. Apple's server separates the cursor from the screen image, so we have to draw it ourselves.
     /// An empty image means the server hides the cursor.
     public func setCursor(_ cursor: CursorImage) {
-        renderer?.setCursor(cursor)
+        macCursor = cursor
+        renderer?.setCursor(cursorStyle.replacement(for: cursor) ?? cursor)
         requestFrame()
+    }
+
+    /// The last cursor from the server, kept so changing `cursorStyle` can switch back to it.
+    private var macCursor = CursorImage.defaultArrow
+
+    /// Draw the Mac's own cursor or one of Screon's arrows.
+    public var cursorStyle = CursorStyle.default {
+        didSet { if cursorStyle != oldValue { setCursor(macCursor) } }
     }
 
     // MARK: - Draw tick
@@ -273,14 +286,49 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     public var onPixelSizeChange: ((CGSize) -> Void)?
     private var lastReportedPixelSize = CGSize.zero
 
+    /// Device pixels of the part of the view the Mac screen is fitted into (the view without `systemInsets`).
     public var pixelSize: CGSize {
         let scale = traitCollection.displayScale > 0 ? traitCollection.displayScale : contentScaleFactor
-        return CGSize(width: bounds.width * scale, height: bounds.height * scale)
+        let insets = geometry.insets
+        let width = bounds.width - insets.left - insets.right, height = bounds.height - insets.top - insets.bottom
+        guard width > 0, height > 0 else { return CGSize(width: bounds.width * scale, height: bounds.height * scale) }
+        return CGSize(width: width * scale, height: height * scale)
+    }
+
+    /// Margins the system may cover: the safe area (status bar, notch or Dynamic Island, home indicator) plus room for the display's
+    /// rounded corners. The view itself draws edge to edge (the letterbox stays black under them); the Mac screen is fitted inside.
+    private var systemInsets: ViewportInsets {
+        let safe = safeAreaInsets
+        let insets = ViewportInsets(top: safe.top, left: safe.left, bottom: safe.bottom, right: safe.right)
+        let source = geometry.sourceRect.size
+        guard let screen = window?.windowScene?.screen, source.width > 0, source.height > 0 else { return insets }
+        // Which of this view's edges lie on the display's edges (with the sidebar showing, one side does not).
+        let frame = convert(bounds, to: screen.coordinateSpace), display = screen.bounds
+        var edges: ViewportInsets.DisplayEdges = []
+        if frame.minY <= display.minY + 1 { edges.insert(.top) }
+        if frame.minX <= display.minX + 1 { edges.insert(.left) }
+        if frame.maxY >= display.maxY - 1 { edges.insert(.bottom) }
+        if frame.maxX >= display.maxX - 1 { edges.insert(.right) }
+        return insets.avoidingRoundedCorners(
+            radius: Self.displayCornerRadius(window: window), edges: edges, viewSize: bounds.size, contentAspect: source.width / source.height)
+    }
+
+    /// Approximate corner radius of the display, in points. iOS has no public value for it: devices with a home indicator instead of a home
+    /// button have rounded corners, about 18 points on iPad and 39–62 on iPhone (47 covers the common models; the safe area clears most of it).
+    private static func displayCornerRadius(window: UIWindow?) -> Double {
+        guard let window, window.safeAreaInsets.bottom > 0 || window.safeAreaInsets.left > 0 else { return 0 }
+        return window.traitCollection.userInterfaceIdiom == .pad ? 18 : 47
+    }
+
+    public override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        setNeedsLayout()
     }
 
     public override func layoutSubviews() {
         super.layoutSubviews()
         geometry.updateViewSize(bounds.size)
+        geometry.updateInsets(systemInsets)
         updateObscuredInsets(revealPointer: false)
         geometryChanged()
         let size = pixelSize
@@ -292,6 +340,9 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
 
     public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
+    /// Corner radius, in points, of the Mac picture.
+    private static let pictureCornerRadius = 12.0
+
     public func draw(in view: MTKView) {
         guard let renderer,
               let pass = view.currentRenderPassDescriptor,
@@ -299,7 +350,8 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
               let buffer = renderer.makeCommandBuffer() else { return }
         let pointer = (showsRemoteCursor && drawsLocalCursor && touchMapper.hasPointer) ? touchMapper.pointer : nil
         renderer.encode(
-            into: buffer, pass: pass, geometry: geometry, deviceScale: Double(view.contentScaleFactor), pointer: pointer
+            into: buffer, pass: pass, geometry: geometry, deviceScale: Double(view.contentScaleFactor), pointer: pointer,
+            cornerRadius: Self.pictureCornerRadius
         )
         buffer.present(drawable)
         buffer.commit()
@@ -313,6 +365,10 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
             "Mac screen %lld×%lld, shown at %lld×%lld points",
             Int(geometry.remoteSize.width), Int(geometry.remoteSize.height),
             Int(shown.width.rounded()), Int(shown.height.rounded()))
+        #if DEBUG
+        // UI tests tap Mac pixels: they need where the picture sits, which the safe area and display corners move off-centre.
+        accessibilityValue? += String(format: " | rect %.2f %.2f %.2f %.2f", shown.minX, shown.minY, shown.width, shown.height)
+        #endif
         geometryDelegate?.screonView(self, didChangeGeometry: geometry)
     }
 
@@ -340,7 +396,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
             return
         }
         let output = touchMapper.handle(event, in: geometry, isZoomed: isZoomed)
-        sendPointer(output.messages)
+        sendPointer(output.intents)
         if let pan = output.viewportPan {
             geometry.pan(by: pan)
             geometryChanged()
@@ -349,16 +405,16 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
 
     /// Sends mouse messages produced by `touchMapper`, then does what follows a pointer change: redraw the cursor, release a modifier latched
     /// for one action, follow the pointer to the edge, and report a drag lock that ended.
-    private func sendPointer(_ messages: [ClientMessage]) {
+    private func sendPointer(_ messages: [InputIntent]) {
         defer { reportDragLock() }
         guard !messages.isEmpty else { return }
-        onInput?(messages)
+        onIntents?(messages)
         requestFrame() // the cursor may have moved
         // A modifier latched once (tapping ⌘ on the sidebar or accessory bar) applies to ONE action only: previously it was released only after
         // a key, so after a ⌘-click it stayed down and the next typed key became an unintended ⌘ combination. A locked modifier stays.
         if PointerActions.completesAButtonAction(messages, previousButtons: &lastSentButtons) {
             let release = modifierKeys.actionCompleted()
-            if !release.isEmpty { onInput?(release) }
+            if !release.isEmpty { onIntents?(release) }
         }
         // Trackpad mode moves the pointer relatively, so it can walk off the visible part: slide the Mac screen along with it.
         // (Direct touch keeps the pointer under the finger; there the edge scrolling of `stepEdgeScroll` takes over during a drag.)
@@ -474,7 +530,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     }
 
     /// Mouse buttons (left, middle, right) last sent, to know when a click or a drag has just finished.
-    private var lastSentButtons: UInt8 = 0
+    private var lastSentButtons: PointerButtons = []
 
     private func phase(of recognizer: UIGestureRecognizer) -> GesturePhase {
         switch recognizer.state {
@@ -880,7 +936,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     }
 
     @objc private func escapePressed() {
-        onInput?(VirtualKey.escape.tap + modifierKeys.actionCompleted())
+        onIntents?(VirtualKey.escape.tap + modifierKeys.actionCompleted())
     }
 
     @objc private func commandChordPressed(_ sender: UIKeyCommand) {
@@ -888,7 +944,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
             || modifierKeys.active.contains(.command)
         guard let input = sender.input, let character = input.first,
               let chord = KeysymMapper.commandChord(character, commandAlreadyDown: commandDown) else { return }
-        onInput?(chord + modifierKeys.actionCompleted())
+        onIntents?(chord + modifierKeys.actionCompleted())
     }
 
     /// Keyboard focus lost (a menu or another window took it): the release of a held key will arrive elsewhere, so release now,
@@ -898,9 +954,25 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         if resigned {
             let messages = keyboard.releaseAll()
             updateKeyRepeat()
-            if !messages.isEmpty { onInput?(messages) }
+            if !messages.isEmpty { onIntents?(messages) }
         }
         return resigned
+    }
+
+    @objc private func sceneDidActivate(_ notification: Notification) {
+        guard isOwnScene(notification) else { return }
+        reclaimKeyboardFocus()
+    }
+
+    @objc private func sceneWillDeactivate(_ notification: Notification) {
+        guard isOwnScene(notification) else { return }
+        releaseAllInput()
+    }
+
+    /// Whether a scene notification is about the scene this view lives in.
+    private func isOwnScene(_ notification: Notification) -> Bool {
+        guard let scene = notification.object as? UIScene, let own = window?.windowScene else { return false }
+        return scene === own
     }
 
     @objc private func reclaimKeyboardFocus() {
@@ -940,7 +1012,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     }
 
     private func handle(_ presses: Set<UIPress>, isDown: Bool) -> Bool {
-        var messages: [ClientMessage] = []
+        var messages: [InputIntent] = []
         var handled = false
         var releasedAPlainKey = false
         for press in presses {
@@ -961,7 +1033,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         }
         // A modifier latched on the sidebar or accessory bar is released after the regular key is released, so the order is Cmd↓ c↓ c↑ Cmd↑.
         if releasedAPlainKey { messages += modifierKeys.actionCompleted() }
-        if !messages.isEmpty { onInput?(messages) }
+        if !messages.isEmpty { onIntents?(messages) }
         updateKeyRepeat()
         return handled
     }
@@ -987,7 +1059,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     /// Sends one repeat if `key` is still the held key. Returns `false` when it should stop.
     private func repeatOnce(_ key: RepeatingKey) -> Bool {
         guard keyboard.repeating == key else { return false }
-        onInput?([.keyEvent(isDown: true, keysym: key.keysym)])
+        onIntents?([.key(key.keysym, isDown: true)])
         return true
     }
 
@@ -999,7 +1071,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         edgeDrag = nil
         let messages = keyboard.releaseAll() + keyHold.releaseAll() + modifierKeys.releaseAll() + touchMapper.releaseAll()
         updateKeyRepeat()
-        if !messages.isEmpty { onInput?(messages) }
+        if !messages.isEmpty { onIntents?(messages) }
         reportDragLock()
     }
 
@@ -1015,13 +1087,13 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     /// Hold button tapped: wait for the key to hold, or release the held key.
     public func toggleKeyHold() {
         let messages = keyHold.toggle()
-        if !messages.isEmpty { onInput?(messages) }
+        if !messages.isEmpty { onIntents?(messages) }
     }
 
     /// Sends a key tap, or holds it down instead when Hold is waiting for a key.
-    private func sendKey(_ messages: [ClientMessage], label: String) {
+    private func sendKey(_ messages: [InputIntent], label: String) {
         let outgoing = keyHold.capture(messages, label: label) ?? messages
-        onInput?(outgoing + modifierKeys.actionCompleted())
+        onIntents?(outgoing + modifierKeys.actionCompleted())
     }
 
     // MARK: Modifier keys (sidebar, accessory bar)
@@ -1039,25 +1111,25 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     /// A finger rests on a sidebar modifier key: press immediately on the Mac (to ⌘-click with the other hand).
     public func modifierTouchDown(_ modifier: StickyModifier) {
         let messages = modifierKeys.touchDown(modifier, at: CACurrentMediaTime())
-        if !messages.isEmpty { onInput?(messages) }
+        if !messages.isEmpty { onIntents?(messages) }
     }
 
     /// Finger lifted from a modifier key: release, or become latched once if it was a short tap.
     public func modifierTouchUp(_ modifier: StickyModifier) {
         let messages = modifierKeys.touchUp(modifier, at: CACurrentMediaTime())
-        if !messages.isEmpty { onInput?(messages) }
+        if !messages.isEmpty { onIntents?(messages) }
     }
 
     /// Tap a modifier key on the accessory bar: latch once; two quick taps lock; tapping while latched or locked drops it.
     public func toggleModifier(_ modifier: StickyModifier) {
         let messages = modifierKeys.tap(modifier, at: CACurrentMediaTime())
-        if !messages.isEmpty { onInput?(messages) }
+        if !messages.isEmpty { onIntents?(messages) }
     }
 
     /// Releases every modifier key of the sidebar and accessory bar (for example when hiding the sidebar: a locked key must not stay stuck without being visible).
     public func releaseModifiers() {
         let messages = modifierKeys.releaseAll()
-        if !messages.isEmpty { onInput?(messages) }
+        if !messages.isEmpty { onIntents?(messages) }
     }
 
     /// Press a key on the accessory bar or sidebar. A modifier latched once is released right after.
@@ -1070,7 +1142,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     public func pressCommandChord(_ character: Character) {
         let commandDown = modifierKeys.active.contains(.command)
         guard let chord = KeysymMapper.commandChord(character, commandAlreadyDown: commandDown) else { return }
-        onInput?(chord + modifierKeys.actionCompleted())
+        onIntents?(chord + modifierKeys.actionCompleted())
     }
 
     // MARK: UIKeyInput (on-screen keyboard)
@@ -1084,7 +1156,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     }
 
     public func deleteBackward() {
-        sendKey([.keyEvent(isDown: true, keysym: 0xFF08), .keyEvent(isDown: false, keysym: 0xFF08)], label: KeyHold.backspaceLabel) // Backspace
+        sendKey(InputIntent.tap(0xFF08, macKeyCode: 51), label: KeyHold.backspaceLabel) // Backspace
     }
 
     // Turn off autocorrect and autocapitalization: text goes straight to the Mac, which is where it gets processed.

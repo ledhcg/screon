@@ -28,6 +28,7 @@
 	<array>
 		<string>_rfb._tcp</string>
 		<string>_screon-link._tcp</string>
+		<string>_screon-link._udp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Screon uses the camera to scan the orb shown on your Mac or on another device when pairing.</string>
@@ -35,6 +36,10 @@
 	<string>Screon confirms it's you before sending saved passwords to another device.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Screon needs local network access to find and connect to your Mac.</string>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>com.ledinhcuong.screon.window</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

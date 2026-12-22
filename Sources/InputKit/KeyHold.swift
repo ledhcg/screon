@@ -1,5 +1,4 @@
 import Foundation
-import RFBKit
 
 /// The "Hold" button of the extra-keys bar: tap Hold, then any key (from the on-screen keyboard or the extra-keys bar), and that key stays
 /// **down** on the Mac until Hold is tapped again. For what a touch screen cannot do otherwise: Space held while dragging to pan a canvas,
@@ -17,11 +16,13 @@ public struct KeyHold: Sendable, Equatable {
     }
 
     public private(set) var state = State.off
+    /// The held keys as they were pressed, so the release carries the same Mac key code as the press.
+    private var held: [KeyStroke] = []
 
     public init() {}
 
     /// The Hold button was tapped: off → armed → off, or release the held key.
-    public mutating func toggle() -> [ClientMessage] {
+    public mutating func toggle() -> [InputIntent] {
         switch state {
         case .off:
             state = .armed
@@ -36,22 +37,22 @@ public struct KeyHold: Sendable, Equatable {
 
     /// When armed, turns the messages of one key tap (presses and releases, possibly with Shift for a capital) into presses only and remembers
     /// them; returns what to send instead. `nil` when not armed: send `messages` unchanged.
-    public mutating func capture(_ messages: [ClientMessage], label: String) -> [ClientMessage]? {
+    public mutating func capture(_ messages: [InputIntent], label: String) -> [InputIntent]? {
         guard state == .armed else { return nil }
-        var keysyms: [UInt32] = []
-        for case .keyEvent(true, let keysym) in messages where !keysyms.contains(keysym) {
-            keysyms.append(keysym)
+        var strokes: [KeyStroke] = []
+        for case .key(let stroke) in messages where stroke.isDown && !strokes.contains(where: { $0.keysym == stroke.keysym }) {
+            strokes.append(stroke)
         }
-        guard !keysyms.isEmpty else { return [] } // nothing typable (an emoji with no keysym): stay armed
-        state = .holding(keysyms: keysyms, label: label)
-        return keysyms.map { .keyEvent(isDown: true, keysym: $0) }
+        guard !strokes.isEmpty else { return [] } // nothing typable (an emoji with no keysym): stay armed
+        held = strokes
+        state = .holding(keysyms: strokes.map(\.keysym), label: label)
+        return strokes.map(InputIntent.key)
     }
 
     /// Releases the held key (in reverse order, so Shift comes up last) and turns Hold off.
-    public mutating func releaseAll() -> [ClientMessage] {
-        defer { state = .off }
-        guard case .holding(let keysyms, _) = state else { return [] }
-        return keysyms.reversed().map { .keyEvent(isDown: false, keysym: $0) }
+    public mutating func releaseAll() -> [InputIntent] {
+        defer { state = .off; held = [] }
+        return held.reversed().map { .key($0.keysym, macKeyCode: $0.macKeyCode, isDown: false) }
     }
 
     /// Short label for a typed character: visible symbols for the invisible ones.

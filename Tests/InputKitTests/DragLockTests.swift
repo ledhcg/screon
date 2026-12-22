@@ -25,7 +25,7 @@ struct DragLockTests {
     @Test func lockPressesAtThePointerAndTapDropsWhereTapped() {
         var mapper = TouchMapper(initialPointer: (200, 200))
         let result1 = mapper.beginDragLock(in: space)
-        #expect(result1 == [pointer(0, 200, 200), pointer(1, 200, 200)])
+        #expect(result1.rfb == [pointer(0, 200, 200), pointer(1, 200, 200)])
         #expect(mapper.isDragLocked)
         // Direct touch: swipe carries the pointer with the button held, even while zoomed (no viewport pan).
         let swipe = mapper.handle(.pan(location: CGPoint(x: 150, y: 100), translation: .zero, .began), in: space, isZoomed: true)
@@ -53,7 +53,7 @@ struct DragLockTests {
     @Test func unknownPointerStartsFromTheMiddle() {
         var mapper = TouchMapper()
         let result3 = mapper.beginDragLock(in: space)
-        #expect(result3.last == pointer(1, 1000, 500))
+        #expect(result3.rfb.last == pointer(1, 1000, 500))
     }
 
     @Test func twoFingerTapDropsInsteadOfRightClicking() {
@@ -77,7 +77,7 @@ struct DragLockTests {
         var mapper = TouchMapper(initialPointer: (10, 10))
         _ = mapper.beginDragLock(in: space)
         let result5 = mapper.releaseAll()
-        #expect(result5 == [pointer(0, 10, 10)])
+        #expect(result5.rfb == [pointer(0, 10, 10)])
         #expect(!mapper.isDragLocked)
         let result6 = mapper.endDragLock()
         #expect(result6.isEmpty)

@@ -29,3 +29,7 @@ CLAUDE.local.md
 Mac/*.xcodeproj
 Mac/build/
 Mac/Signing.local.xcconfig
+# Screon Helper (macOS): generated project, per-machine signing, local builds
+Helper/*.xcodeproj
+Helper/Signing.local.xcconfig
+Helper/build/

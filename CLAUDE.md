@@ -13,19 +13,28 @@ Sources/RFBKit         RFB protocol: handshake, auth, Raw/CopyRect/ZRLE, cursor,
 Sources/RemoteDisplay  viewport geometry, Metal renderer, ScreonView (UIKit)
 Sources/InputKit       keyboard/touch/pencil → RFB events. Pure logic, no UIKit
 Sources/SessionKit     reconnect policy, clipboard bridge, stream quality, user-facing messages. Pure logic
-Sources/ConnectionKit  saved computers (JSON), Bonjour browser, form validation
+Sources/ConnectionKit  saved computers (JSON), Bonjour browser, form validation, network source (LAN/Tailscale), reachability probes
 Sources/OpticalLink    halo code (the animated optical pairing code): framing, Reed-Solomon, fountain, detector, scanner. Pure logic
 Sources/PairingKit     pairing handshakes and encrypted record channel. CryptoKit, sans-IO
 Sources/LinkKit        Bonjour host/client, SecureByteStream (a ByteStream), trust store, relay, device identity
 Sources/HaloDisplay    Metal halo renderer, SwiftUI view, camera scanner
+Sources/LinkProtocol   App Mode wire format: frames, messages, bounded codecs. Pure, no I/O
+Sources/LinkTransport  App Mode link: QUIC + TCP/TLS fallback, pinned identities, pairing, session machine
+Sources/WindowKit      iPad-side window model, stream/input glue for App Mode
+Sources/HelperCore     Mac-side helper logic (macOS only): capture, window control, authorization, files
 Sources/CZlib          system zlib module map
 Tools/rfbprobe         diagnostic CLI against a real server        Tools/mock-rfb-server  fake server for E2E tests (127.0.0.1)
-Tools/replay-check     independent Python ZRLE encoder/decoder
+Tools/replay-check     independent Python ZRLE encoder/decoder     Tools/mock-link-helper  fake Screon Helper for App Mode (127.0.0.1)
+Helper/                macOS menu-bar helper app (project.yml = source of truth; ScreonHelper.xcodeproj is generated)
+scripts/               helper release skeletons (make-helper-dmg.sh, sign-update-manifest.swift)
 App/                   SwiftUI app (project.yml = source of truth; the .xcodeproj is generated and git-ignored)
 Mac/                   Screon Link, the Mac helper (own project.yml; menu bar app, sandboxed)
 docs/                  pairing.md (halo pairing design), protocol-notes.md (what Apple's server does), app-status.md (what is verified)
 ```
-Dependency direction: `App` → `SessionKit`/`RemoteDisplay`/`ConnectionKit` → `InputKit` → `RFBKit` → `RFBCrypto`. Never import upward.
+Dependency direction: `App` → `SessionKit`/`RemoteDisplay`/`ConnectionKit` → `InputKit` → `RFBKit` → `RFBCrypto`
+(`SessionKit` also uses `ConnectionKit` for Tailscale address recognition).
+App Mode: `App` → `WindowKit` → `LinkTransport` → `LinkProtocol`; `Helper` → `HelperCore` → `LinkTransport` → `LinkProtocol`
+(`HelperCore` is macOS-only). Never import upward.
 
 ## Commands
 
@@ -36,6 +45,9 @@ xcodebuild -project App/ScreonApp.xcodeproj -scheme ScreonApp \
   -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 Tools/mock-rfb-server/run_input_test.sh <simulator-UDID>    # E2E input against the fake server (never a real Mac)
 RFB_USER=… RFB_PASSWORD=… swift run rfbprobe <host> --login 30   # real server; credentials only via env
+(cd Helper && xcodegen generate) && xcodebuild -project Helper/ScreonHelper.xcodeproj -scheme ScreonHelper \
+  -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO build   # helper (needs Helper/project.yml)
+swift run mock-link-helper                                  # fake helper on 127.0.0.1 for App Mode E2E (--self-test when supported)
 ```
 
 ## Non-negotiables
@@ -50,13 +62,17 @@ RFB_USER=… RFB_PASSWORD=… swift run rfbprobe <host> --login 30   # real serv
 5. **No third-party dependencies.** `unsafeFlags` in `Package.swift` make the libraries local-only: do not add more.
 6. **Do not decompile or paste Apple code** into the repo. Protocol findings are behavioural observations only
    (see the `protocol-finding` skill).
-7. Do not rewrite git history, force-push, make the repo public/private or cut a release unless explicitly asked.
+7. **App Mode link is hostile in both directions.** Pinned identities only, no unauthenticated link mode, pairing only
+   while a Mac-side window is open and approved locally. See `.claude/rules/security.md`.
+8. Do not rewrite git history, force-push, make the repo public/private or cut a release unless explicitly asked.
 
 ## Conventions
 
 - Match surrounding code. **English is the source language of everything**: code, comments, docs, UI strings, commit messages.
   Vietnamese exists only as a translation (`vi.lproj` tables, `README.vi.md`) and as Unicode test data. See
   `.claude/rules/localization.md`. Reply to people in the language they write in.
+- UI follows the design system in `App/ScreonApp/DesignSystem.swift` and `.claude/rules/design-system.md`: two layers (dark chrome over a
+  remote screen, system look elsewhere), one accent, monochrome icons, continuous corners from `Theme.Radius`, 44 pt hit targets.
 - Logic goes in the pure packages with Swift Testing (`@Suite`/`@Test`/`#expect`); UIKit/SwiftUI stays thin.
 - Hot paths (decode, upload, cursor) do not allocate per frame without a reason. They are built with `-O` even in debug.
 - Any new user-visible string: English in code through `tr("…")` (or SwiftUI `Text("…")`), plus its Vietnamese entry in the
@@ -72,6 +88,7 @@ RFB_USER=… RFB_PASSWORD=… swift run rfbprobe <host> --login 30   # real serv
 | `security-review` | Touching auth, key exchange, decoders, clipboard, Keychain or anything reading server lengths |
 | `protocol-finding` | Recording a new observation about Apple's server in `docs/protocol-notes.md` |
 | `release` | Only when the maintainer asks for a release |
+| `build` | Build the app or the helper, Debug or Release (TestFlight upload, notarized helper .dmg, install into /Applications) |
 
 ## Gotchas
 
@@ -80,3 +97,5 @@ RFB_USER=… RFB_PASSWORD=… swift run rfbprobe <host> --login 30   # real serv
   the mock server.
 - iOS holds the connection in `.waiting` while the Local Network permission prompt is open; do not treat it as fatal.
 - `RFB_HOST/USER/PASSWORD` auto-connect exists in DEBUG builds only.
+- App Mode needs iPadOS/iOS 26 (RFB mode keeps iOS 18). The helper needs Accessibility and Screen Recording on the Mac
+  (on macOS 27 the latter sits under the Remote Desktop category); tests must never depend on those grants (use fakes).

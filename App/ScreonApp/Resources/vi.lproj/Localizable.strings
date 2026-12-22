@@ -2,6 +2,7 @@
 
 "%@, %@. Tap to collapse the toolbar" = "%1$@, %2$@. Chạm để thu gọn thanh công cụ";
 "Account name" = "Tên tài khoản";
+"App Mode" = "Chế độ ứng dụng";
 "Allow Screon to search the network so it can find Macs automatically, or enter an address above." = "Cho phép Screon tìm máy trong mạng để tự thấy các Mac, hoặc nhập địa chỉ ở trên.";
 "Applying the new quality mode…" = "Đang áp dụng chế độ chất lượng mới…";
 "Automatic" = "Tự động";
@@ -75,6 +76,18 @@
 "Send clipboard to Mac" = "Gửi clipboard tới Mac";
 "Send to Mac" = "Gửi lên Mac";
 "Show Mac cursor" = "Hiện con trỏ của Mac";
+"Cursor" = "Con trỏ";
+"Pointer" = "Con trỏ chuột";
+"iPad pointer" = "Con trỏ của iPad";
+"Cursor style" = "Kiểu con trỏ";
+"Mac cursor" = "Con trỏ của Mac";
+"Arrow" = "Mũi tên";
+"Outlined arrow" = "Mũi tên viền";
+"Arrow with click rays" = "Mũi tên có tia nhấp";
+"Outlined arrow with dots" = "Mũi tên viền có chấm";
+"Arrow with dashed ring" = "Mũi tên có vòng nét đứt";
+"Outlined arrow with dotted ring" = "Mũi tên viền có vòng chấm";
+"In Best performance the Mac draws its own cursor" = "Ở chế độ Hiệu năng tốt nhất, Mac tự vẽ con trỏ";
 "Show stream statistics" = "Hiện thống kê luồng hình";
 "Show toolbar" = "Hiện thanh công cụ";
 "Show/hide keyboard" = "Hiện/ẩn bàn phím";
@@ -135,3 +148,198 @@
 "There are no saved computers to send yet." = "Chưa có máy tính đã lưu nào để gửi.";
 "This device has no camera Screon can use. Add the computer by typing its address instead." = "Thiết bị này không có camera mà Screon dùng được. Hãy thêm máy tính bằng cách nhập địa chỉ.";
 "Done" = "Xong";
+
+/* App Mode: pairing */
+"Set up App Mode" = "Thiết lập Chế độ ứng dụng";
+"Set up App Mode…" = "Thiết lập Chế độ ứng dụng…";
+"Pair App Mode again…" = "Ghép nối lại Chế độ ứng dụng…";
+"Open App Mode windows" = "Mở các cửa sổ Chế độ ứng dụng";
+"Open Screon Helper on “%@” and choose Pair a Device. Then scan the code it shows, or use the other ways below." = "Hãy mở Screon Helper trên “%@” và chọn Ghép nối thiết bị. Sau đó quét mã nó hiển thị, hoặc dùng các cách khác bên dưới.";
+"Method" = "Cách ghép nối";
+"Scan code" = "Quét mã";
+"Paste link" = "Dán liên kết";
+"Pair with code" = "Ghép nối bằng mã";
+"The camera is not available. Allow it in Settings, or paste the link instead." = "Không dùng được camera. Hãy cho phép trong Cài đặt, hoặc dán liên kết thay thế.";
+"Camera for the pairing code" = "Camera quét mã ghép nối";
+"screon-pair:…" = "screon-pair:…";
+"Pair" = "Ghép nối";
+"Copy the pairing link from Screon Helper and paste it here." = "Sao chép liên kết ghép nối từ Screon Helper rồi dán vào đây.";
+"Mac address" = "Địa chỉ máy Mac";
+"Port" = "Cổng";
+"Show code" = "Hiện mã";
+"Screon Helper shows the address and port. Both devices then show six digits to compare." = "Screon Helper hiển thị địa chỉ và cổng. Sau đó cả hai thiết bị hiện sáu chữ số để so sánh.";
+"Waiting for approval on the Mac…" = "Đang chờ phê duyệt trên máy Mac…";
+"Approve this device on the Mac with Touch ID or the account password." = "Hãy phê duyệt thiết bị này trên máy Mac bằng Touch ID hoặc mật khẩu tài khoản.";
+"The codes match" = "Hai mã khớp nhau";
+"They are different" = "Hai mã khác nhau";
+"Compare with the Mac" = "So sánh với máy Mac";
+"Pair only if the Mac shows exactly the same six digits." = "Chỉ ghép nối nếu máy Mac hiển thị đúng sáu chữ số giống vậy.";
+"Try again" = "Thử lại";
+"This pairing code has expired. Show a new one on the Mac." = "Mã ghép nối này đã hết hạn. Hãy hiện mã mới trên máy Mac.";
+"This is not a Screon pairing code." = "Đây không phải mã ghép nối của Screon.";
+"The pairing code was not accepted." = "Mã ghép nối không được chấp nhận.";
+"The Mac that answered is not the one in the pairing code." = "Máy Mac phản hồi không phải máy trong mã ghép nối.";
+"The pairing was declined on the Mac." = "Việc ghép nối đã bị từ chối trên máy Mac.";
+"Too many attempts. Wait a moment and show a new code on the Mac." = "Thử quá nhiều lần. Hãy chờ một lúc rồi hiện mã mới trên máy Mac.";
+"The Mac did not accept the pairing." = "Máy Mac không chấp nhận việc ghép nối.";
+"The codes did not match, so nothing was paired." = "Hai mã không khớp nên chưa ghép nối gì cả.";
+"Screon and Screon Helper need to be updated to work together." = "Cần cập nhật Screon và Screon Helper để chúng hoạt động cùng nhau.";
+"The Mac did not answer. Check that Screon Helper is running and on the same network." = "Máy Mac không phản hồi. Hãy kiểm tra Screon Helper đang chạy và cùng mạng.";
+"The Mac does not know this device yet. Pair it first." = "Máy Mac chưa biết thiết bị này. Hãy ghép nối trước.";
+"Could not reach the Mac. Check that Screon Helper is running and on the same network." = "Không kết nối được tới máy Mac. Hãy kiểm tra Screon Helper đang chạy và cùng mạng.";
+"Pairing failed." = "Ghép nối thất bại.";
+
+/* App Mode: windows */
+"Mac window" = "Cửa sổ Mac";
+"Choose a window from the list of your computers." = "Hãy chọn một cửa sổ từ danh sách máy tính của bạn.";
+"No windows" = "Không có cửa sổ";
+"Open an app on the Mac to see its windows here." = "Hãy mở một ứng dụng trên máy Mac để thấy các cửa sổ của nó ở đây.";
+"Fit" = "Vừa khít";
+"Fill" = "Lấp đầy";
+"Actual size" = "Kích thước thật";
+"Reset zoom" = "Đặt lại thu phóng";
+"Window options" = "Tùy chọn cửa sổ";
+"Streaming settings…" = "Cài đặt truyền hình ảnh…";
+"Streaming" = "Truyền hình ảnh";
+"Picture" = "Hình ảnh";
+"Quality" = "Chất lượng";
+"Low (saves bandwidth)" = "Thấp (tiết kiệm băng thông)";
+"Balanced" = "Cân bằng";
+"High" = "Cao";
+"Limit the frame rate" = "Giới hạn tốc độ khung hình";
+"Up to %lld frames per second" = "Tối đa %lld khung hình mỗi giây";
+"The Mac sends less than this when the network is slow. A lower limit saves bandwidth and battery." = "Máy Mac sẽ gửi ít hơn mức này khi mạng chậm. Giới hạn thấp hơn giúp tiết kiệm băng thông và pin.";
+"10-bit video (Main 10)" = "Video 10 bit (Main 10)";
+"Smoother gradients, but it needs more bandwidth. Takes effect the next time you connect." = "Dải màu mượt hơn nhưng cần nhiều băng thông hơn. Có hiệu lực ở lần kết nối tiếp theo.";
+"Play sound from the Mac" = "Phát âm thanh từ máy Mac";
+"Plays the sound of the apps whose windows are open. Takes effect the next time you connect." = "Phát âm thanh của các ứng dụng có cửa sổ đang mở. Có hiệu lực ở lần kết nối tiếp theo.";
+"Save" = "Lưu";
+"File" = "Tệp";
+"File transfers" = "Truyền tệp";
+"Waiting to send “%@”" = "Đang chờ gửi “%@”";
+"Sending “%@”" = "Đang gửi “%@”";
+"Sent “%@”" = "Đã gửi “%@”";
+"Cancelled “%@”" = "Đã hủy “%@”";
+"Couldn't send “%@”" = "Không gửi được “%@”";
+"“%@” is too large to send." = "“%@” quá lớn để gửi.";
+"“%@” is empty." = "“%@” trống.";
+"“%@” is a folder. Folders can't be sent." = "“%@” là một thư mục. Không thể gửi thư mục.";
+"“%@” couldn't be read." = "Không đọc được “%@”.";
+"Too many files are waiting. “%@” was not sent." = "Có quá nhiều tệp đang chờ. “%@” chưa được gửi.";
+"Not connected to the Mac. “%@” was not sent." = "Chưa kết nối với máy Mac. “%@” chưa được gửi.";
+
+/* App Mode: launcher */
+"Settings" = "Cài đặt";
+"Show on full desktop" = "Hiện trên toàn màn hình máy tính";
+"Computers" = "Máy tính";
+"Search apps" = "Tìm ứng dụng";
+"No apps" = "Không có ứng dụng";
+"Open an app on the Mac to see it here." = "Hãy mở một ứng dụng trên máy Mac để thấy nó ở đây.";
+"Open" = "Mở";
+"Quit" = "Thoát";
+"Launch" = "Khởi chạy";
+"1 window" = "1 cửa sổ";
+"%lld windows" = "%lld cửa sổ";
+"%lld new windows" = "%lld cửa sổ mới";
+
+/* App Mode: settings */
+"Opening an app shows its windows as" = "Khi mở một ứng dụng, hiện các cửa sổ của nó dưới dạng";
+"Separate windows" = "Các cửa sổ riêng";
+"Tabs in one window" = "Các thẻ trong một cửa sổ";
+"New windows on the Mac" = "Cửa sổ mới trên máy Mac";
+"A new window" = "Khi có cửa sổ mới";
+"Open in a new window" = "Mở trong một cửa sổ mới";
+"Only show a badge" = "Chỉ hiện huy hiệu";
+"⌘W" = "⌘W";
+"Closes the iPad window" = "Đóng cửa sổ trên iPad";
+"Is sent to the Mac" = "Được gửi sang máy Mac";
+"Other shortcuts of the Mac app are sent to the Mac. ⌘H, ⌘Space and ⌘Tab stay with the iPad." = "Các phím tắt khác của ứng dụng Mac được gửi sang máy Mac. ⌘H, ⌘Space và ⌘Tab vẫn thuộc về iPad.";
+
+/* App Mode: window switcher, menus and window actions */
+"Windows" = "Cửa sổ";
+"Apps" = "Ứng dụng";
+"Menus" = "Menu";
+"No menu available" = "Không có menu";
+"Mac App" = "Ứng dụng Mac";
+"No Mac app in focus" = "Không có ứng dụng Mac nào đang được chọn";
+"Resize Mac window to fit" = "Đổi cỡ cửa sổ Mac cho vừa";
+"Minimise" = "Thu nhỏ";
+"Zoom" = "Phóng to";
+"Exit full screen" = "Thoát toàn màn hình";
+"Close Mac window" = "Đóng cửa sổ Mac";
+"Close this window" = "Đóng cửa sổ này";
+"Back to apps" = "Quay lại ứng dụng";
+"Close window" = "Đóng cửa sổ";
+
+/* Launcher: helper permissions */
+"Screon Helper needs permission on the Mac" = "Screon Helper cần được cấp quyền trên máy Mac";
+
+/* Network settings, offline and Tailscale */
+"Network" = "Mạng";
+"This device" = "Thiết bị này";
+"Status" = "Trạng thái";
+"Use Tailscale" = "Dùng Tailscale";
+"Tailscale on this device" = "Tailscale trên thiết bị này";
+"Connected" = "Đã kết nối";
+"Tailscale address" = "Địa chỉ Tailscale";
+"Not connected" = "Chưa kết nối";
+"Screon detects Tailscale on this device by itself. When it is connected, Macs can be reached by their Tailscale address away from home, and on mobile data that address is tried first. Turn this off to use only the local network. Takes effect the next time you connect." = "Screon tự phát hiện Tailscale trên thiết bị này. Khi Tailscale đã kết nối, có thể truy cập máy Mac qua địa chỉ Tailscale khi ở xa nhà, và khi dùng dữ liệu di động thì địa chỉ đó được thử trước. Tắt tuỳ chọn này để chỉ dùng mạng cục bộ. Có hiệu lực từ lần kết nối tiếp theo.";
+"Offline" = "Ngoại tuyến";
+"Wi-Fi" = "Wi-Fi";
+"Mobile data" = "Dữ liệu di động";
+"Wired network" = "Mạng có dây";
+"Online" = "Trực tuyến";
+"No internet connection" = "Không có kết nối Internet";
+"No internet connection. Screon reconnects to %@ when the network is back." = "Không có kết nối Internet. Screon sẽ kết nối lại với %@ khi có mạng trở lại.";
+"Tailscale" = "Tailscale";
+
+/* Computer list: delete, quick actions, Tailscale */
+"Delete “%@”?" = "Xoá “%@”?";
+"This removes the computer and its saved password from this device." = "Thao tác này xoá máy tính và mật khẩu đã lưu khỏi thiết bị này.";
+"This removes the computer, its saved password and its App Mode pairing from this device. The Mac still lists this device as paired: remove it in the Screon Helper menu on the Mac to take that away too." = "Thao tác này xoá máy tính, mật khẩu đã lưu và liên kết App Mode khỏi thiết bị này. Máy Mac vẫn liệt kê thiết bị này là đã ghép nối: hãy gỡ nó trong menu Screon Helper trên máy Mac để xoá ở đó luôn.";
+"Tailscale is not connected" = "Tailscale chưa được kết nối";
+"available" = "sẵn sàng";
+"not seen" = "chưa thấy";
+"Share the screen of %@" = "Chia sẻ màn hình của %@";
+"Open App Mode windows of %@" = "Mở cửa sổ App Mode của %@";
+"Set up App Mode for %@" = "Thiết lập App Mode cho %@";
+"Looking for Macs on your tailnet…" = "Đang tìm máy Mac trong tailnet của bạn…";
+"No Mac of your tailnet answers on Screen Sharing." = "Không có máy Mac nào trong tailnet của bạn phản hồi Chia sẻ màn hình.";
+"On Tailscale" = "Trên Tailscale";
+"Tailscale did not accept the token. Tap to check it." = "Tailscale không chấp nhận token. Chạm để kiểm tra.";
+"Tailscale answered something unexpected. Tap for the network settings." = "Tailscale trả lời không như mong đợi. Chạm để mở cài đặt mạng.";
+"Couldn't reach Tailscale. Tap for the network settings." = "Không kết nối được tới Tailscale. Chạm để mở cài đặt mạng.";
+"Token saved" = "Đã lưu token";
+"Tailscale API token" = "Token API của Tailscale";
+"Save token" = "Lưu token";
+"Devices" = "Thiết bị";
+"Refresh now" = "Làm mới ngay";
+"Remove token" = "Xoá token";
+"Macs on your tailnet" = "Máy Mac trong tailnet của bạn";
+"To list the Macs of your tailnet that are not saved yet, Screon reads your device list from Tailscale: create an access token in the Tailscale admin console (Settings › Keys) and paste it here. It stays only in this device's Keychain and is sent only to api.tailscale.com. A token can manage your tailnet and expires within 90 days: remove it here, or revoke it in the admin console, when you no longer need it. Without a token, saved computers are still checked over Tailscale." = "Để liệt kê các máy Mac trong tailnet chưa được lưu, Screon đọc danh sách thiết bị của bạn từ Tailscale: hãy tạo access token trong trang quản trị Tailscale (Settings › Keys) rồi dán vào đây. Token chỉ nằm trong Keychain của thiết bị này và chỉ được gửi tới api.tailscale.com. Token có thể quản lý tailnet của bạn và hết hạn trong tối đa 90 ngày: hãy xoá nó ở đây, hoặc thu hồi trong trang quản trị, khi không cần nữa. Không có token thì các máy đã lưu vẫn được kiểm tra qua Tailscale.";
+"Waiting" = "Đang chờ";
+"Reading…" = "Đang đọc…";
+"%lld devices" = "%lld thiết bị";
+"Token not accepted" = "Token không được chấp nhận";
+"Unexpected answer" = "Phản hồi không như mong đợi";
+"Couldn't reach Tailscale" = "Không kết nối được tới Tailscale";
+"Couldn't remove: %@" = "Không xoá được: %@";
+
+/* Settings sheet */
+"Control" = "Điều khiển";
+"Sidebar" = "Thanh bên";
+"Clipboard" = "Bộ nhớ tạm";
+"View" = "Hiển thị";
+"Smooth scrolling" = "Cuộn mượt";
+"Pinch and rotate" = "Chụm và xoay";
+"Zoom on iPad" = "Phóng to trên iPad";
+"Fingers scroll only with pencil" = "Ngón tay chỉ cuộn khi dùng bút";
+
+"Access token" = "Token truy cập";
+"Check token" = "Kiểm tra token";
+"Replace token" = "Thay token";
+"Hide token" = "Ẩn token";
+"Show token" = "Hiện token";
+"Light" = "Đèn";
+"Hold the iPhone or iPad so the code on the Mac is inside the frame." = "Hãy đưa iPhone hoặc iPad sao cho mã trên Mac nằm gọn trong khung.";
+"Open Screon Helper on “%@” and choose Pair a Device." = "Hãy mở Screon Helper trên “%@” và chọn Ghép nối thiết bị.";

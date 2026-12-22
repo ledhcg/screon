@@ -25,6 +25,27 @@
   (`WhenUnlockedThisDeviceOnly`), never in the connection list.
 - **Stream quality modes**, automatic reconnect, and a clipboard bridge.
 
+## App Mode (beta)
+
+Besides the full-screen RFB mode, Screon is growing an **App Mode**: individual Mac windows appear on the iPad as separate,
+resizable windows. It needs the free **Screon Helper** menu-bar app on the Mac (Accessibility and Screen Recording
+permissions) and **iPadOS 26**. RFB mode is unchanged and still works on iOS 18.
+
+- The link between iPad and helper is always encrypted and mutually authenticated with pinned keys; there is no unencrypted mode.
+- Pairing only works while you have the pairing window open on the Mac and approve the new device there. Later sessions from a
+  paired device connect without asking (an "ask before each session" setting is available).
+- You can revoke any device from the helper menu at any time; its live sessions close immediately.
+- The helper does not run commands or open arbitrary files: it can only show, move and resize windows you authorize,
+  forward input to them, and exchange clipboard and allow-listed documents.
+- Away from home, Screon reaches the Mac through **Tailscale** when it is connected on the device (detected automatically; it can
+  be turned off under Network in the computer list). Without a network Screon waits and reconnects when it is back.
+- The computer list marks which computers are available (green dot, checked by probing their Screen Sharing port, so it also works
+  over Tailscale), draws Tailscale computers on a black tile, and has quick actions at the end of each row: Screen Sharing and App
+  Mode (or its setup). With a Tailscale API token saved under Network, the Macs of your tailnet are listed too; the token stays in the
+  Keychain and is only ever sent to api.tailscale.com.
+
+App Mode is in development: see [docs/app-status.md](docs/app-status.md) for what is verified.
+
 ## Security notes — please read
 
 - Only Apple's type 30 login protects your credentials. **The screen, keystrokes and clipboard travel
