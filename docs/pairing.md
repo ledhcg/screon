@@ -26,15 +26,16 @@ it, because nothing is there that would not be there anyway.
 
 | Step | What | Why |
 |---|---|---|
-| Message | 53 bytes and a check byte, nine blocks of 6 | what `PairingMessage` carries |
-| Fountain | each symbol is the XOR of some blocks, 63 different mixtures | any nine independent symbols will do; missed ones do not matter |
-| Symbol | seed, block, CRC-12, then a rate 1/2, K = 7 convolutional code: 144 bits, 8 symbols a second | soft-decision Viterbi decoding reads bits far below the noise of a single patch |
+| Message | 53 bytes and a CRC-32: 456 bits | what `PairingMessage` carries |
+| Code | 128 parities per symbol, each the XOR of one to nine message bits, other ones in each of 32 symbols | rateless: any symbols add up, wherever a scan begins; about four good ones are enough |
+| Symbol | the parities and a 16-bit mark that names the symbol: 144 bits, 8 symbols a second | a symbol needs no checksum of its own, because it is never decided on its own |
 | Spreading | every bit on four chips, two redder and two less red; 672 chips in sunflower order, shuffled | no ring, row or cluster to see; glare hides part of a bit at most |
 | Embedding | for every frame, compute what a scanner would read from the natural stars and change only what is missing | the texture of the globe costs nothing, so the shift stays small |
 
 The chips stand still on screen while the stars turn through them. Position, size, brightness and blue of every star are the same with and
 without a code; red is traded for green at equal luminance (`SphereTests.aCodeOnlyShiftsColourALittle`), so there is nothing to flicker.
-A chip counts by how much light it has, so the nearly dark core of the globe costs little. The artwork's own colours are taken out first:
+A chip counts by how much light it has, so the nearly dark core of the globe costs little. Its redness is measured against its own
+surroundings (`VeilMeasure.colour`), so a reflection or a tinted corner, which change both alike, drop out. The artwork's own colours are taken out, too:
 blue relative to luminance does not change in the trade, and a line fitted to it predicts how red each chip is by nature (`VeilTint`). Both
 sides subtract that prediction. A new code starts at strength 0.06 (Nebula 0.078) and, after two seconds without a scan, rises to 0.12 over
 the next six.
@@ -46,9 +47,25 @@ globe never changes, only its colours travel, over 2.4 s.
 The scanner has no markers to look for. It looks along rays for places where light ends, lets
 them vote for the circle most of them agree on (words and window edges lose), fits an ellipse to the outline of the globe, turns a known pattern of 96 chips until it
 correlates, and tries views leaned in depth by sliding the disc within itself (a hyperbolic translation, which leaves the outline where it
-is). Pictures of the same symbol are added up; the pattern changes sign with every symbol and so marks where one ends. Once a symbol is
-read, the 576 data chips refine the position for the next picture. Redness is measured in linear light as a share of red and green, so exposure
-and brightness cancel out.
+is). Redness is measured in linear light as a share of red and green, so exposure and brightness cancel out.
+
+After that the orb is followed: from its outline, its last movement and the chips of the symbol on screen. A find is reported only once its
+pattern keeps the beat of the symbols and names them in the right order; what does not is dropped after a few pictures. If single
+pictures are too poor, the rotation is found from how the pattern comes and goes over the last 0.7 seconds, which stripes and stains do not.
+
+**Decoding** (`VeilReceiver`, `VeilSolver`). No symbol is ever decided by itself. Every picture adds soft values to the parities of the symbol
+it shows. Which one that is follows from the time the picture was taken, the sign of the pattern (it changes with every symbol) and the marks of all
+symbols together, so lost pictures do no harm. A picture taken during a change counts for little. What stays the same from symbol to symbol is
+not signal and is taken off. Then the whole message is solved at once: message passing, and ordered statistics for what that leaves open (the
+456 most certain independent places are taken as true, and one or two of them flipped). The work is bounded, and nothing is returned without a valid CRC-32
+and a valid message format.
+
+The approach follows published results on soft decoding of short codes and on screen-to-camera links:
+[CRC-aided list decoding for short messages](https://arxiv.org/abs/2302.07513),
+[Raptor-like rate-compatible codes](https://arxiv.org/abs/1403.2111),
+[a hidden screen-camera link](https://www.cs.purdue.edu/homes/chunyi/pubs/mobicom18-zhang.pdf).
+
+The camera is asked for 60 pictures a second where it can, exposures of at most 1/60 s, no HDR and one tone curve for the whole picture.
 
 **What this is not.** Hiding is a matter of looks, not of security. The layout is public and any copy of Screon can read an orb it can see.
 What protects a pairing is unchanged: a random secret used once and replaced every minute, the commitment to the handshake key, and

@@ -99,6 +99,7 @@ public final class HaloCameraScanner: NSObject, AVCaptureVideoDataOutputSampleBu
             }
             session.addOutput(output)
             session.commitConfiguration()
+            Self.steady(camera)
             Self.tune(camera, point: state.withLock { $0.focus })
             state.withLock { $0.configured = true }
         }
@@ -125,6 +126,27 @@ public final class HaloCameraScanner: NSObject, AVCaptureVideoDataOutputSampleBu
                 Self.tune(camera, point: point)
             }
         }
+    }
+
+    /// Many short pictures without make-up. A long exposure mixes neighbouring symbols and smears a moving hand; HDR and local tone curves
+    /// change colours differently in every corner of the picture.
+    ///
+    /// Choosing a preset or a format resets all of this, so it comes after the session is configured.
+    private static func steady(_ camera: AVCaptureDevice) {
+        #if os(iOS)
+        guard (try? camera.lockForConfiguration()) != nil else { return }
+        defer { camera.unlockForConfiguration() }
+        let format = camera.activeFormat
+        camera.automaticallyAdjustsVideoHDREnabled = false
+        if format.isVideoHDRSupported { camera.isVideoHDREnabled = false }
+        if format.isGlobalToneMappingSupported { camera.isGlobalToneMappingEnabled = true }
+        let shortest = CMTime(value: 1, timescale: 60)
+        if format.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= 60 && $0.maxFrameRate >= 60 }) {
+            camera.activeVideoMinFrameDuration = shortest
+        }
+        // The orb is a light of its own: it needs no longer exposure, however dark the room.
+        if format.minExposureDuration <= shortest, shortest <= format.maxExposureDuration { camera.activeMaxExposureDuration = shortest }
+        #endif
     }
 
     /// A halo is bright dots on a dark screen. Left alone, auto-exposure brightens the dark and blows the dots out to white,
@@ -186,6 +208,7 @@ public final class HaloCameraScanner: NSObject, AVCaptureVideoDataOutputSampleBu
               )
         else { return }
 
+        let taken = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
         // The image borrows the locked pixel buffer and never leaves this call, so it is safe inside the lock.
         let status: HaloScanner.Status? = state.withLockUnchecked { state in
             if state.finished { return nil }
@@ -193,7 +216,7 @@ public final class HaloCameraScanner: NSObject, AVCaptureVideoDataOutputSampleBu
             let size = SIMD2(Double(image.width), Double(image.height))
             let centre = SIMD2(circle.centre.x, circle.centre.y) * size
             let spoke = SIMD2(circle.edge.x, circle.edge.y) * size - centre
-            let status = state.scanner.process(image, aim: HaloAim(centre: centre, radius: (spoke * spoke).sum().squareRoot()))
+            let status = state.scanner.process(image, aim: HaloAim(centre: centre, radius: (spoke * spoke).sum().squareRoot()), time: taken)
             if status.message != nil { state.finished = true }
             return status
         }

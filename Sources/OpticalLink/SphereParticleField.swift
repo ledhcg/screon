@@ -75,6 +75,9 @@ public struct SphereParticleField: Sendable {
     private var green = [Float](repeating: 0, count: VeilLayout.chipCount)
     private var weight = [Float](repeating: 0, count: VeilLayout.chipCount)
     private var natural = [Float](repeating: 0, count: VeilLayout.chipCount)
+    /// The redness each chip would have if it were like its surroundings, and how much bluer it is.
+    private var usualRed = [Float](repeating: 0, count: VeilLayout.chipCount)
+    private var extraBlue = [Float](repeating: 0, count: VeilLayout.chipCount)
     private var wanted = [Float](repeating: 0, count: VeilLayout.chipCount)
     private var redGain = [Float](repeating: 1, count: VeilLayout.chipCount)
     private var read = [Float](repeating: 0, count: VeilLayout.dataBits)
@@ -306,12 +309,17 @@ public struct SphereParticleField: Sendable {
         light /= Float(red.count)
         var tint = VeilTint()
         var sum: Float = 0, total: Float = 0
+        let (starts, neighbours) = VeilLayout.neighbours
         for chip in natural.indices {
             let here = red[chip] + green[chip]
             natural[chip] = here > 0 ? red[chip] / here : 0
             weight[chip] = VeilMeasure.weight(light: here, average: light)
-            blue[chip] = VeilTint.blue(red[chip], green[chip], blue[chip])
-            tint.add(blue[chip], natural[chip], weight[chip])
+            var near = SIMD3<Float>.zero
+            for index in starts[chip]..<starts[chip + 1] { near += SIMD3(red[neighbours[index]], green[neighbours[index]], blue[neighbours[index]]) }
+            let colour = VeilMeasure.colour(SIMD3(red[chip], green[chip], blue[chip]), near)
+            usualRed[chip] = natural[chip] - colour.red
+            extraBlue[chip] = colour.blue
+            tint.add(colour.blue, colour.red, weight[chip])
             total += weight[chip]
         }
         guard total > 0 else {
@@ -319,9 +327,9 @@ public struct SphereParticleField: Sendable {
             return
         }
         let slope = tint.slope
-        for chip in blue.indices {
-            blue[chip] *= slope
-            sum += weight[chip] * (natural[chip] - blue[chip])
+        for chip in usualRed.indices {
+            usualRed[chip] += slope * extraBlue[chip]
+            sum += weight[chip] * (natural[chip] - usualRed[chip])
         }
         let usual = total / Float(weight.count)
         for chip in wanted.indices { wanted[chip] = natural[chip] }
@@ -335,7 +343,7 @@ public struct SphereParticleField: Sendable {
             for bit in read.indices { read[bit] = 0; room[bit] = 0 }
             var sync: Float = 0, syncRoom: Float = 0
             for (index, chip) in VeilLayout.chips.enumerated() {
-                let value = chip.sign * weight[index] * VeilMeasure.limited(wanted[index] - blue[index] - middle)
+                let value = chip.sign * weight[index] * VeilMeasure.limited(wanted[index] - usualRed[index] - middle)
                 if chip.bit < 0 {
                     sync += value
                     syncRoom += weight[index]
@@ -353,7 +361,7 @@ public struct SphereParticleField: Sendable {
                 // Gold with much less red turns green, which an eye does notice.
                 let from = natural[index], low = max(from - 0.24, 0.62 * from / (1 - 0.38 * from)), high = min(0.90, from + 0.24)
                 wanted[index] = min(high, max(low, wanted[index] + chip.sign * shift))
-                sum += weight[index] * (wanted[index] - blue[index])
+                sum += weight[index] * (wanted[index] - usualRed[index])
             }
         }
         for chip in redGain.indices {

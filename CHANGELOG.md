@@ -4,7 +4,11 @@
 
 - **The orb is just a globe now.** Its code can no longer be seen: no rings, no clusters, no gold markers, no dark gaps. It is an airy globe
   of fine dust with ridges that drift and breathe, and the code is a slight trade of red for green at equal brightness
-  (`docs/pairing.md`). In simulated scans it is read in about 1.2 s.
+  (`docs/pairing.md`). In simulated scans it is read in about 0.4 s.
+- **Scanning is faster and copes with bad conditions.** The whole message is now one soft-decoded code: poor pictures add up instead of being
+  thrown away. In simulated scans a code is read in about 0.4 s instead of 1.2 s, and also with a reflection on the screen, a finger over the
+  rim, a shaking hand, colour stripes or half of the pictures lost. The look of the orb is unchanged. The checksum of a
+  scanned message grew from 8 to 32 bits.
 - **Six colours for the orb**: Glacier Gold, Aurora, Ember, Moonstone, Nebula, Jade. By default every new code wears another one, with a
   soft change of colour; or choose one under the orb or in Settings. A button (⌘R on the Mac) makes a new code at once.
 - The ring and the check mark of a finished pairing are made of loose, living grains instead of solid lines. The orb is drawn larger and

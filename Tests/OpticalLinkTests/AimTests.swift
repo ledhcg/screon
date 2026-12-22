@@ -59,7 +59,7 @@ struct AimTests {
             var scanner = HaloScanner()
             for (x, y, radius) in [(Double.nan, 0, 10), (32, .infinity, 10), (32, 32, .nan), (32, 32, -5), (32, 32, 0),
                                    (-1e18, 32, 20), (1e18, 1e18, 1e300), (500, 500, 10), (63.9, 63.9, 20), (0, 0, 40)] {
-                #expect(scanner.process(image, aim: HaloAim(centre: SIMD2(x, y), radius: radius)).message == nil)
+                #expect(scanner.process(image, aim: HaloAim(centre: SIMD2(x, y), radius: radius), time: 0).message == nil)
             }
             let corner = image.cropped(around: SIMD2(60, 60), reach: 20)
             #expect(corner?.image.width == 24 && corner?.origin == SIMD2(40, 40))

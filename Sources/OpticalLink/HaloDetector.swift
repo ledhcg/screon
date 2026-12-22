@@ -306,8 +306,8 @@ public struct HaloScanner: Sendable {
         public var message: PairingMessage?
     }
 
-    /// Independent symbols that rebuild a message.
-    public static let needed = VeilFrame.sourceBlocks
+    /// Steps of progress until a message is read.
+    public static let needed = VeilReceiver.steps
 
     private var veil = VeilDetector()
     private var veilReceiver = VeilReceiver()
@@ -335,8 +335,11 @@ public struct HaloScanner: Sendable {
     }
 
     /// Reads one image. With an `aim`, only an orb inside that circle counts.
-    public mutating func process(_ image: HaloImage, aim: HaloAim? = nil) -> Status {
-        guard let aim else { return scan(image, aim: nil, origin: .zero) }
+    ///
+    /// - Parameter time: when the image was taken, in seconds from any origin. Pictures may be lost, but their times have to be right: they say
+    ///   which symbol a picture shows.
+    public mutating func process(_ image: HaloImage, aim: HaloAim? = nil, time: Double) -> Status {
+        guard let aim else { return scan(image, aim: nil, origin: .zero, time: time) }
         // Looking only around the circle also keeps lamps and other screens in the picture from competing with the orb's anchors.
         guard let view = image.cropped(around: aim.centre, reach: aim.radius * HaloAim.reach) else {
             var status = Status()
@@ -344,7 +347,7 @@ public struct HaloScanner: Sendable {
             status.collected = collected
             return status
         }
-        return scan(view.image, aim: aim, origin: view.origin)
+        return scan(view.image, aim: aim, origin: view.origin, time: time)
     }
 
     /// Progress out of `needed`, whichever kind of orb is being read.
@@ -361,9 +364,9 @@ public struct HaloScanner: Sendable {
         }
     }
 
-    private mutating func scan(_ image: HaloImage, aim: HaloAim?, origin: SIMD2<Double>) -> Status {
+    private mutating func scan(_ image: HaloImage, aim: HaloAim?, origin: SIMD2<Double>, time: Double) -> Status {
         var status = Status()
-        if readVeil(image, aim: aim, origin: origin, into: &status) { return status }
+        if readVeil(image, aim: aim, origin: origin, time: time, into: &status) { return status }
         // Two searches on one picture take too long. While a globe is being looked for, every other picture goes to the older codes.
         pictures &+= 1
         if veil.searchingGlobe, receiver.collected == 0, pictures % 2 == 0 {
@@ -417,18 +420,21 @@ public struct HaloScanner: Sendable {
     }
 
     /// Looks for a hidden signal. True when one was found, whether or not the orb was where it should be.
-    private mutating func readVeil(_ image: HaloImage, aim: HaloAim?, origin: SIMD2<Double>, into status: inout Status) -> Bool {
+    private mutating func readVeil(_ image: HaloImage, aim: HaloAim?, origin: SIMD2<Double>, time: Double, into status: inout Status) -> Bool {
         let size = SIMD2(Double(image.width), Double(image.height))
         let centre = aim.map { $0.centre - origin } ?? size / 2, radius = aim.map { $0.radius * 0.85 } ?? size.min() * 0.36
-        guard let reading = veil.read(image, centre: centre, radius: radius) else { return false }
+        let reading = veil.read(image, centre: centre, radius: radius, time: time)
+        if let since = veil.retracted { veilReceiver.forget(since: since) }
+        guard let reading else { return false }
         let pose = HaloPose(reading.pose).moved(by: origin)
         let placement = aim?.placement(of: pose, held: collected > 0) ?? .inside
+        if placement == .inside { status.message = veilReceiver.ingest(reading.look) }
+        // Until the find is certain nothing is said about it.
+        guard reading.confirmed || status.message != nil else {
+            status.collected = receiver.collected * Self.needed / HaloReceiver.needed
+            return true
+        }
         if placement == .inside {
-            switch veilReceiver.ingest(reading.frame) {
-            case .complete(let message): status.message = message
-            case .progress, .repeated: break
-            case .rejected: veil.reset()
-            }
             status.locked = true
             status.pose = pose
         } else {

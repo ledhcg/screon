@@ -63,6 +63,26 @@ struct VeilCamera {
     /// White words under the globe, as in the pairing window.
     var words = false
 
+    // MARK: What makes real scans hard
+
+    /// Pictures a second, and the share of them that never arrive.
+    var rate = 24.0
+    var dropped = 0.0
+    /// Seconds each picture line collects light, and seconds from the first line to the last (rolling shutter). Both mix what the screen
+    /// showed at different times into one picture.
+    var exposure = 0.0
+    var readout = 0.0
+    /// Hand movement in pixels, and smear along it.
+    var shake = 2.5
+    /// A soft white reflection: strength in linear light.
+    var glare: Float = 0
+    /// Share of the globe's width a finger covers from the lower right.
+    var finger = 0.0
+    /// Colour stripes from the grids of screen and sensor beating against each other.
+    var moire: Float = 0
+    /// Local tone curve: 1 is none, less lifts the dark.
+    var curve: Float = 1
+
     /// Small pictures of a small screen: harder than most real scans, and quick enough for a debug build. `Tools/orb-benchmark` runs the
     /// full sizes.
     static let quick: VeilCamera = {
@@ -74,13 +94,23 @@ struct VeilCamera {
     }()
 
     func capture(_ sprites: [HaloSprite], frame: Int, random: inout SplitMix64) -> [UInt8] {
-        let screenSide = Int(screenRadius * 2.7), display = screen(sprites, side: screenSide, radius: screenRadius)
+        let side = Int(screenRadius * 2.7)
+        return capture([screen(sprites, side: side, radius: screenRadius)], refresh: 1, frame: frame, random: &random)
+    }
+
+    /// `displays`: what the screen showed from the moment the first line opened, one entry per refresh.
+    private func capture(_ displays: [[SIMD3<Float>]], refresh: Double, frame: Int, random: inout SplitMix64) -> [UInt8] {
+        let screenSide = Int(screenRadius * 2.7)
         let middle = centre ?? SIMD2(repeating: Double(side) / 2)
-        let cx = middle.x + sin(Double(frame) * 0.42) * 2.5, cy = middle.y + cos(Double(frame) * 0.31) * 2.5 // an unsteady hand
+        let cx = middle.x + sin(Double(frame) * 10.1 / rate) * shake, cy = middle.y + cos(Double(frame) * 7.4 / rate) * shake // an unsteady hand
         let c = cos(rotation), s = sin(rotation)
         // First the light that falls on each camera pixel, then the lens.
         var sharp = [SIMD3<Float>](repeating: .zero, count: side * side)
         for line in 0..<side {
+            // The refreshes this line saw, by how long.
+            let opened = readout * Double(line) / Double(side) / refresh, closed = opened + max(1e-6, exposure / refresh)
+            let seen = displays.indices.map { Float(max(0, min(closed, Double($0 + 1)) - max(opened, Double($0)))) }
+            let whole = max(1e-9, seen.reduce(0, +)), shares = displays.count == 1 ? [1] : seen.map { $0 / whole }
             for column in 0..<side {
                 var sum = SIMD3<Float>.zero
                 for part in 0..<9 {
@@ -91,7 +121,9 @@ struct VeilCamera {
                     guard depth > 0.1 else { continue }
                     let v = b / depth, u = a * (1 + perspective * v)
                     let sx = Int((u * screenRadius + Double(screenSide) / 2).rounded(.down)), sy = Int((v * screenRadius + Double(screenSide) / 2).rounded(.down))
-                    if sx >= 0, sy >= 0, sx < screenSide, sy < screenSide { sum += display[sy * screenSide + sx] }
+                    if sx >= 0, sy >= 0, sx < screenSide, sy < screenSide {
+                        for (index, share) in shares.enumerated() where share > 0 { sum += displays[index][sy * screenSide + sx] * share }
+                    }
                 }
                 sharp[line * side + column] = sum / 9 * gain
             }
@@ -125,10 +157,24 @@ struct VeilCamera {
                 }
             }
         }
+        if glare > 0 || finger > 0 || moire > 0 {
+            for line in 0..<side {
+                for column in 0..<side {
+                    let u = (Double(column) - cx) / scale, v = (Double(line) - cy) / scale, index = line * side + column
+                    if finger > 0, u + v > 1.41 - 2 * finger * 1.41 { light[index] = SIMD3(0.02, 0.011, 0.008) }
+                    if glare > 0 { light[index] += SIMD3(repeating: glare * Float(exp(-((u + 0.35) * (u + 0.35) + (v + 0.3) * (v + 0.3)) / 0.18))) }
+                    if moire > 0 {
+                        let wave = Float(sin(u * 31 + v * 9 + sin(v * 4))), beat = Float(sin(u * 12 - v * 27))
+                        light[index] *= SIMD3(1 + moire * wave, 1 - moire * wave, 1 + moire * beat)
+                    }
+                }
+            }
+        }
         for index in light.indices { light[index] += ambient }
         let picture = light.map { value -> SIMD3<Float> in
             let grey = value.sum() / 3, mixed = (SIMD3(repeating: grey) + (value - grey) * saturation) * balance
-            return SIMD3(Self.encode(mixed.x), Self.encode(mixed.y), Self.encode(mixed.z))
+            let bent = curve == 1 ? mixed : SIMD3(powf(max(0, mixed.x), curve), powf(max(0, mixed.y), curve), powf(max(0, mixed.z), curve))
+            return SIMD3(Self.encode(bent.x), Self.encode(bent.y), Self.encode(bent.z))
                 + SIMD3(Float(random.triangular()), Float(random.triangular()), Float(random.triangular())) * noise
         }
         let weights = SIMD3<Float>(0.2126, 0.7152, 0.0722)
@@ -158,30 +204,41 @@ struct VeilCamera {
         var message: PairingMessage?
         /// Pictures looked at.
         var pictures = 0
+        var seconds = 0.0
         var everLocked = false
         var misplaced: Set<HaloAim.Placement> = []
     }
 
-    /// Shows `message` (nil: an orb that carries nothing) at 24 pictures a second for up to `seconds`.
+    /// Shows `message` (nil: an orb that carries nothing) and scans it for up to `seconds`.
     func scan(_ message: PairingMessage?, seconds: Double = 4, seed: UInt64 = 1, aim: HaloAim? = nil, strength: Float? = nil) -> Outcome {
         let transmitter = message.map(VeilTransmitter.init(message:))
         var field = SphereParticleField()
         var sprites = [HaloSprite](repeating: HaloSprite(), count: field.spriteCount)
         var signal = VeilSignal(), scanner = HaloScanner(), random = SplitMix64(seed: seed), outcome = Outcome()
-        for frame in 0..<Int(seconds * 24) {
-            let time = 0.31 + Double(seed) * 1.7 + Double(frame) / 24
-            transmitter?.signal(at: time, into: &signal)
-            sprites.withUnsafeMutableBufferPointer {
-                field.write(signal: transmitter == nil ? nil : signal,
-                    // As on a real screen: faint at first, firmer the longer it takes.
-                    strength: strength ?? VeilTransmitter.strength(age: Double(frame) / 24, palette: message?.palette ?? .glacierGold),
-                    colors: (message?.palette ?? .glacierGold).colors, appearance: HaloAppearance(motionTime: time), into: $0)
+        let refresh = 1.0 / 60, screenSide = Int(screenRadius * 2.7), refreshes = exposure + readout > 0 ? Int(((exposure + readout) / refresh).rounded(.up)) + 1 : 1
+        var shown: [Int: [SIMD3<Float>]] = [:]
+        for frame in 0..<Int(seconds * rate) {
+            if dropped > 0, random.unit() < dropped { continue }
+            let first = Int((Double(frame) / rate / refresh).rounded(.down))
+            shown = shown.filter { $0.key >= first }
+            for step in first..<(first + refreshes) where shown[step] == nil {
+                let age = refreshes == 1 ? Double(frame) / rate : Double(step) * refresh, time = 0.31 + Double(seed) * 1.7 + age
+                transmitter?.signal(at: time, into: &signal)
+                sprites.withUnsafeMutableBufferPointer {
+                    field.write(signal: transmitter == nil ? nil : signal,
+                        // As on a real screen: faint at first, firmer the longer it takes.
+                        strength: strength ?? VeilTransmitter.strength(age: age, palette: message?.palette ?? .glacierGold),
+                        colors: (message?.palette ?? .glacierGold).colors, appearance: HaloAppearance(motionTime: time), into: $0)
+                }
+                shown[step] = screen(sprites, side: screenSide, radius: screenRadius)
             }
-            let pixels = capture(sprites, frame: frame, random: &random)
+            let displays = (first..<(first + refreshes)).compactMap { shown[$0] }
+            let pixels = capture(displays, refresh: refresh, frame: frame, random: &random)
             let status = pixels.withUnsafeBytes { buffer in
-                HaloImage(width: side, height: side, bytesPerRow: side * 4, pixels: buffer).map { scanner.process($0, aim: aim) }
+                HaloImage(width: side, height: side, bytesPerRow: side * 4, pixels: buffer).map { scanner.process($0, aim: aim, time: Double(frame) / rate) }
             }
-            outcome.pictures = frame + 1
+            outcome.pictures = frame + 1 // of those taken, lost ones included
+            outcome.seconds = Double(frame + 1) / rate
             outcome.everLocked = outcome.everLocked || status?.locked == true
             if let misplaced = status?.misplaced { outcome.misplaced.insert(misplaced) }
             if let found = status?.message {

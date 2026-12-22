@@ -106,7 +106,7 @@ func scan(
             guard let image = HaloImage(width: camera.width, height: camera.height, bytesPerRow: camera.width * 4, pixels: buffer) else {
                 return HaloScanner.Status()
             }
-            return scanner.process(image, aim: aim)
+            return scanner.process(image, aim: aim, time: time)
         }
         locked = locked || status.locked
         if let found = status.message { return (found, frame + 1, locked) }
@@ -212,7 +212,7 @@ struct DetectorTests {
         for round in 0..<12 {
             let pixels: [UInt8] = (0..<(160 * 120 * 4)).map { _ in round == 0 ? 0 : UInt8.random(in: 0...255, using: &random) }
             let status = pixels.withUnsafeBytes { buffer in
-                HaloImage(width: 160, height: 120, bytesPerRow: 640, pixels: buffer).map { scanner.process($0) }
+                HaloImage(width: 160, height: 120, bytesPerRow: 640, pixels: buffer).map { scanner.process($0, time: Double(round) / 30) }
             }
             #expect(status?.message == nil)
             #expect(status?.locked == false)

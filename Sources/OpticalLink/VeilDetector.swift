@@ -1,14 +1,17 @@
 import Foundation
 
-/// Finds an orb in a picture and reads the symbol hidden in it.
+/// Finds an orb in a picture and measures the symbol hidden in it.
 ///
 /// Nothing in the picture marks the code, so the order is: the outline of the globe gives place, size and tilt; turning the known
-/// synchronisation pattern until it correlates gives the rotation; adding up the chips of each bit gives 144 soft values; and only a
-/// valid checksum says that any of it was real. After the first symbol the position is known and the search is skipped.
+/// synchronisation pattern until it correlates gives the rotation; adding up the chips of each bit gives 144 soft values. After that the
+/// orb is followed from picture to picture. A find counts as real only once its pattern keeps the beat of the symbols and names them in
+/// the right order, which chance does not do.
 struct VeilDetector: Sendable {
     struct Reading: Sendable {
-        let frame: VeilFrame.Decoded
+        let look: VeilLook
         let pose: VeilPose
+        /// False while the find may still be chance.
+        let confirmed: Bool
     }
 
     /// More pixels than this are not looked at: the summed tables would take too much memory. A camera picture has under a million.
@@ -33,48 +36,158 @@ struct VeilDetector: Sendable {
     private var slope: Float = 0
 
     private var tracked: VeilPose?
+    /// Movement since the picture before, in pixels per second.
+    private var speed = SIMD2<Double>.zero
+    /// Outline and pose in the last picture with a clear signal, and the light that counted as globe there.
+    private var anchor: (outline: VeilPose, pose: VeilPose)?
+    private var rim = 55.0
     private var missed = 0
     private var search = 0
+    /// How well the pattern fitted at each rotation in the last pictures without a find.
+    private var sweeps: [(time: Double, scores: [Double])] = []
+    /// What the orb being followed showed lately.
+    private var trail: [VeilLook] = []
+    private var confirmed = false
+    /// Set when a find turned out to be chance: what was read since this time means nothing.
+    private(set) var retracted: Double?
     /// A valid outline gets one bounded sweep per picture. Give legacy codes
     /// a chance after a sweep cycle, or immediately when there is no outline.
     private(set) var searchingGlobe = false
-    /// Evidence for the symbol on screen, added up over the pictures that show it.
-    private var evidence = [Float](repeating: 0, count: VeilLayout.dataBits)
-    private var evidenceBefore = [Float](repeating: 0, count: VeilLayout.dataBits)
-    private var polarity = 0.0
 
     mutating func reset() {
         tracked = nil
+        anchor = nil
+        speed = .zero
         missed = 0
         search = 0
+        sweeps = []
+        trail = []
+        confirmed = false
+        retracted = nil
         searchingGlobe = false
-        polarity = 0
     }
 
-    /// Reads one picture. `centre` and `radius` say roughly where a globe would be: anywhere inside it is close enough.
-    mutating func read(_ image: HaloImage, centre: SIMD2<Double>, radius: Double) -> Reading? {
+    /// Reads one picture taken at `time` (seconds, any origin). `centre` and `radius` say roughly where a globe would be: anywhere inside it
+    /// is close enough.
+    mutating func read(_ image: HaloImage, centre: SIMD2<Double>, radius: Double, time: Double) -> Reading? {
         searchingGlobe = false
-        guard image.width * image.height <= Self.maxPixels, centre.x.isFinite, centre.y.isFinite, radius.isFinite, radius > 8 else { return nil }
+        retracted = nil
+        guard image.width * image.height <= Self.maxPixels, centre.x.isFinite, centre.y.isFinite, radius.isFinite, radius > 8, time.isFinite
+        else { return nil }
         load(image)
-        measureDark(centre: centre, radius: radius)
-        if let pose = tracked {
+        if let pose = tracked, let last = trail.last, time > last.time, time - last.time < 0.5 {
             searchingGlobe = true
-            if let frame = decode(at: pose) { return keep(frame, pose) }
-            let better = climb(pose, rounds: 3, step: 0.6)
-            if let frame = decode(at: better, again: true) { return keep(frame, better) }
-            missed += 1
-            if missed >= 8 { tracked = nil }
+            measureDark(centre: pose.centre, radius: pose.scale)
+            return follow(pose, after: time - last.time, at: time)
+        }
+        if tracked != nil { lose() }
+        measureDark(centre: centre, radius: radius)
+        let level = level(centre, radius)
+        guard let outline = outline(from: centre, radius: radius, level: level) else { return nil }
+        searchingGlobe = true
+        measureDark(centre: outline.centre, radius: outline.scale)
+        var best: (score: Double, pose: VeilPose, look: VeilLook)?
+        for candidate in candidates(outline, time: time) {
+            let pose = climb(candidate, rounds: 4)
+            guard let look = look(at: pose, time: time), abs(look.sync) > 0.2 else { continue }
+            let mark = Self.markScore(look), score = mark + Double(abs(look.sync))
+            if mark > 0.66, score > best?.score ?? 0 { best = (score, pose, look) }
+        }
+        guard let best else {
+            searchingGlobe = search != 0
             return nil
         }
-        missed = 0
-        guard let outline = outline(from: centre, radius: radius) else { return nil }
-        searchingGlobe = true
-        for candidate in candidates(outline) {
-            let pose = climb(candidate, rounds: 4)
-            if let frame = decode(at: pose, fresh: true) { return keep(frame, pose) }
+        tracked = best.pose
+        anchor = (outline, best.pose)
+        rim = level
+        trail = [best.look]
+        return Reading(look: best.look, pose: best.pose, confirmed: false)
+    }
+
+    /// Finds the orb again near where it was, and decides whether it still is one.
+    private mutating func follow(_ pose: VeilPose, after gap: Double, at time: Double) -> Reading? {
+        // A hand that moves keeps moving for a moment.
+        let ahead = pose.shifted(speed.x * gap, speed.y * gap)
+        var start = abs(correlation(ahead)) > abs(correlation(pose)) ? ahead : pose
+        // The outline does not depend on the hidden signal: it still shows the way when the signal is weak or between two symbols.
+        let edge = outline(from: pose.centre, radius: pose.scale, level: rim)
+        if let edge, let before = anchor {
+            let moved = edge.centre - before.outline.centre, grown = edge.scale / before.outline.scale
+            if (moved * moved).sum().squareRoot() < 0.4 * pose.scale, abs(grown - 1) < 0.1 {
+                let led = before.pose.shifted(moved.x, moved.y).stretched(grown, grown)
+                if abs(correlation(led)) > abs(correlation(start)) - 0.08 { start = led }
+            }
         }
-        searchingGlobe = search != 0
-        return nil
+        guard var look = look(at: start, time: time) else {
+            missed += 1
+            if missed >= 8 { lose() }
+            return nil
+        }
+        var next = start
+        if let last = trail.last, last.sync * look.sync > 0, Self.likeness(last, look) > 0.4 {
+            // Still the same symbol. All of its chips tell where the globe is, not only those of the pattern, and noise cannot pull so many.
+            let both = VeilLook(time: time, sync: look.sync, bits: zip(last.bits, look.bits).map { $0 + $1 })
+            next = climb(start, rounds: 1, step: 0.4, expecting: both)
+        } else {
+            next = climb(start, rounds: 2, step: 0.5)
+            if let found = self.look(at: next, time: time), abs(found.sync) > 0.3 { next = climb(next, rounds: 1, step: 0.4, expecting: found) }
+        }
+        if let sharper = self.look(at: next, time: time) { look = sharper }
+        if abs(look.sync) > 0.2 {
+            let moved = (next.centre - pose.centre) / gap
+            speed = (speed + moved) / 2
+            tracked = next
+            missed = 0
+            if let edge { anchor = (edge, next) }
+        } else {
+            // Between two symbols there is nothing to hold on to: keep going the same way.
+            tracked = start
+            missed += 1
+        }
+        trail.append(look)
+        if trail.count > 40 { trail.removeFirst() }
+        let evidence = VeilReceiver.Evidence(trail[...]), age = time - trail[0].time
+        if let evidence, evidence.rhythm > 0.6, evidence.certainty > 4, age > 0.1 { confirmed = true }
+        // What is not an orb must not keep the search waiting; what was one may be hard to see for a moment.
+        let rhythm = evidence?.rhythm ?? 0, certainty = evidence?.certainty ?? 0
+        let doubtful = confirmed ? age > 0.3 && trail.count >= 6 && (rhythm < 0.5 || certainty < 3)
+            : trail.count >= 4 && (certainty < 2.9 || age > 0.16 && rhythm < 0.6 || age > 0.5)
+        if missed >= 12 || doubtful {
+            if !confirmed { retracted = trail[0].time }
+            lose()
+            return nil
+        }
+        return Reading(look: look, pose: next, confirmed: confirmed)
+    }
+
+    /// -1...1: how alike the bits of two looks are.
+    private static func likeness(_ a: VeilLook, _ b: VeilLook) -> Float {
+        var product: Float = 0, first: Float = 0, second: Float = 0
+        for (x, y) in zip(a.bits, b.bits) {
+            product += x * y
+            first += x * x
+            second += y * y
+        }
+        return first > 0 && second > 0 ? product / (first * second).squareRoot() : 0
+    }
+
+    private mutating func lose() {
+        tracked = nil
+        anchor = nil
+        speed = .zero
+        missed = 0
+        trail = []
+        confirmed = false
+    }
+
+    /// 0...1: how much the mark in a look resembles the likeliest one its synchronisation sign allows.
+    private static func markScore(_ look: VeilLook) -> Double {
+        let bits = look.bits.prefix(VeilFrame.indexBits), energy = bits.reduce(Float(0)) { $0 + $1 * $1 }
+        guard energy > 0 else { return 0 }
+        let best = stride(from: look.sync > 0 ? 0 : 1, to: VeilFrame.symbolCount, by: 2).map { symbol in
+            zip(VeilFrame.marks[symbol], bits).reduce(Float(0)) { $0 + $1.0 * $1.1 }
+        }.max() ?? 0
+        return Double(best / (energy * Float(VeilFrame.indexBits)).squareRoot())
     }
 
     // MARK: Light
@@ -144,36 +257,33 @@ struct VeilDetector: Sendable {
         var tint = VeilTint()
         let reach = max(1, radius * VeilLayout.patch)
         for chip in VeilLayout.data {
-            let p = centre + chip.position * radius
-            guard let r = mean(red, p, reach), let g = mean(green, p, reach), let b = mean(blue, p, reach) else { continue }
-            let x = Float(max(0, r - darkRed)), y = Float(max(0, g - darkGreen)), z = Float(max(0, b - darkBlue))
-            if x + y > 15 { tint.add(VeilTint.blue(x, y, z), x / (x + y), (x + y) / (x + y + 50)) }
+            guard let seen = light(centre + chip.position * radius, reach),
+                  let near = light(centre + chip.surroundings * radius, radius * VeilLayout.around) else { continue }
+            let sum = seen.x + seen.y, colour = VeilMeasure.colour(seen, near)
+            if sum > 15 { tint.add(colour.blue, colour.red, sum / (sum + 50)) }
         }
         slope = tint.slope
     }
 
-    /// Light of one chip in all three channels, the dark taken off.
+    /// Light around a point in all three channels, the dark taken off.
     @inline(__always)
-    private func light(_ pose: VeilPose, _ place: SIMD2<Double>, _ reach: Double) -> SIMD3<Float>? {
-        let point = pose.map(place)
+    private func light(_ point: SIMD2<Double>, _ reach: Double) -> SIMD3<Float>? {
         guard let r = mean(red, point, reach), let g = mean(green, point, reach), let b = mean(blue, point, reach) else { return nil }
         return SIMD3(Float(max(0, r - darkRed)), Float(max(0, g - darkGreen)), Float(max(0, b - darkBlue)))
     }
 
     /// Weighted, centred and limited redness of `chips` (`VeilMeasure`). Nil unless all of them are in the picture.
     private func values(_ pose: VeilPose, _ chips: [VeilLayout.Chip]) -> [Float]? {
-        let reach = VeilLayout.patch * 0.90 * pose.scale
+        let reach = VeilLayout.patch * 0.90 * pose.scale, wide = VeilLayout.around * pose.scale
         var weights = [Float](), shares = [Float]()
         weights.reserveCapacity(chips.count)
         shares.reserveCapacity(chips.count)
         var total: Float = 0
         for chip in chips {
-            guard let seen = light(pose, chip.position, reach) else { return nil }
-            let sum = seen.x + seen.y
+            guard let seen = light(pose.map(chip.position), reach), let near = light(pose.map(chip.surroundings), wide) else { return nil }
+            let sum = seen.x + seen.y, colour = VeilMeasure.colour(seen, near)
             weights.append(sum)
-            // A few units of light are noise, not colour.
-            let tint = VeilTint.blue(seen.x, seen.y, seen.z)
-            shares.append(seen.x / max(1, sum) - slope * tint)
+            shares.append(colour.red - slope * colour.blue)
             total += sum
         }
         let average = total / Float(chips.count)
@@ -198,12 +308,23 @@ struct VeilDetector: Sendable {
         return r + g - darkRed - darkGreen
     }
 
+    /// Light that counts as part of the globe. Next to a bright one a finger or a reflection is dark, and must not be taken for it; so the
+    /// limit follows the middle of the globe, by turns more and less, because its rim is not equally bright everywhere.
+    private func level(_ centre: SIMD2<Double>, _ radius: Double) -> Double {
+        let seen = (0..<48).compactMap { index -> Double? in
+            let angle = Double(index) * 2.4, away = radius * 0.6 * (Double(index) / 48).squareRoot()
+            return glow(centre + SIMD2(cos(angle), sin(angle)) * away, max(1.5, radius * 0.04))
+        }.sorted()
+        guard !seen.isEmpty else { return 55 }
+        return max(55, seen[seen.count / 2] * [0.45, 0.2, 0.7][search % 3])
+    }
+
     /// The circle most rays agree on, from `start` somewhere inside the globe.
     ///
     /// Along a ray there are several places where light ends: ridges inside the globe, its rim, words under it, the edge of a window. No
     /// single one can be trusted, but only the rim lies on one circle for nearly all rays. So three places at a time are taken for a
     /// circle, and the circle that most rays pass with an end of light wins.
-    private func roughCircle(from start: SIMD2<Double>, radius: Double) -> (centre: SIMD2<Double>, radius: Double)? {
+    private func roughCircle(from start: SIMD2<Double>, radius: Double, level: Double) -> (centre: SIMD2<Double>, radius: Double)? {
         let box = max(1.5, radius * 0.02), step = max(1, radius * 0.015), rays = 60
         var ends: [[SIMD2<Double>]] = []
         for ray in 0..<rays {
@@ -211,7 +332,7 @@ struct VeilDetector: Sendable {
             var distance = radius * 0.2, dark = 0.0, last = 0.0
             var found: [SIMD2<Double>] = []
             while distance < radius * 1.7, let light = glow(start + direction * distance, box) {
-                if light > 55 {
+                if light > level {
                     last = distance
                     dark = 0
                 } else {
@@ -223,12 +344,12 @@ struct VeilDetector: Sendable {
                 }
                 distance += step
             }
-            if last > 0 { found.append(start + direction * (last - box * 0.5)) }
+            // Light that goes on to the end of the ray, or of the picture, has not ended.
             ends.append(Array(found.suffix(6)))
         }
         var random = SplitMix64(seed: 0x5249_4D)
-        var best: (centre: SIMD2<Double>, radius: Double)?, votes = Double(rays) * 0.4
-        for _ in 0..<220 {
+        var best: (centre: SIMD2<Double>, radius: Double)?, votes = Double(rays) * 0.25
+        for _ in 0..<400 {
             // Three rays roughly a third of a turn apart make a well-shaped triangle.
             let first = Int(random.next() % UInt64(rays)), points = (0..<3).compactMap { part -> SIMD2<Double>? in
                 let ray = (first + part * rays / 3 + Int(random.next() % UInt64(rays / 6))) % rays
@@ -247,8 +368,8 @@ struct VeilDetector: Sendable {
                     let gap = point - centre
                     near = min(near, abs((gap * gap).sum().squareRoot() / size - 1))
                 }
-                // A tilted globe is an ellipse: near misses count too, only less.
-                if near < 0.10 { score += 1 - near * 8 }
+                // A tilted globe is an ellipse: near misses count too, only much less, or a circle drawn halfway to a glare would win.
+                if near < 0.10 { score += near < 0.02 ? 1 : 0.6 - near * 6 }
             }
             if score > votes { (best, votes) = ((centre, size), score) }
         }
@@ -256,8 +377,8 @@ struct VeilDetector: Sendable {
     }
 
     /// The outline of the globe: the ellipse through the places where its rim ends, found around `roughCircle` and fitted three times.
-    private func outline(from start: SIMD2<Double>, radius: Double) -> VeilPose? {
-        guard let rough = roughCircle(from: start, radius: radius) else { return nil }
+    private func outline(from start: SIMD2<Double>, radius: Double, level: Double) -> VeilPose? {
+        guard let rough = roughCircle(from: start, radius: radius, level: level) else { return nil }
         var centre = rough.centre, size = rough.radius
         var best: VeilPose?
         for _ in 0..<3 {
@@ -267,7 +388,7 @@ struct VeilDetector: Sendable {
                 let angle = Double(ray) * .pi / 36, direction = SIMD2(cos(angle), sin(angle))
                 var distance = size * 0.8, dark = 0.0, last = 0.0
                 while distance < size * 1.22, let light = glow(centre + direction * distance, box) {
-                    if light > 55 {
+                    if light > level {
                         last = distance
                         dark = 0
                     } else {
@@ -276,18 +397,12 @@ struct VeilDetector: Sendable {
                     }
                     distance += step
                 }
-                if last > 0 { edge.append(centre + direction * (last - box * 0.5)) }
+                if last > 0, dark > size * 0.05 { edge.append(centre + direction * (last - box * 0.5)) }
             }
-            // Words, a window edge or a hand can stand in for the rim on some rays: drop what does not fit and fit again.
-            for attempt in 0..<4 {
-                guard edge.count > 24, let fit = VeilPose.ellipse(through: edge) else { return best }
-                best = fit
-                if attempt == 3 { break }
-                let miss = edge.map(fit.distance(of:)), limit = max(0.012, miss.sorted()[miss.count * 3 / 4] * 1.5)
-                let kept = zip(edge, miss).filter { $0.1 <= limit }.map(\.0)
-                if kept.count == edge.count || kept.count <= 24 { break }
-                edge = kept
-            }
+            // Words, a window edge, a glare or a hand can stand in for the rim on many rays. No average of them helps, so again the ellipse
+            // through five of the places that most of the others agree with wins, and only those are fitted.
+            guard edge.count > 24, let fit = Self.agreed(edge) else { return best }
+            best = fit
             guard let found = best, found.scale > 20, found.scale < Double(max(width, height)) else { return nil }
             centre = found.centre
             size = found.scale
@@ -295,12 +410,45 @@ struct VeilDetector: Sendable {
         return best
     }
 
+    /// The ellipse that most of `points` lie on.
+    private static func agreed(_ points: [SIMD2<Double>]) -> VeilPose? {
+        var random = SplitMix64(seed: 0x4F56_414C), best: VeilPose?, most = 0.0
+        for attempt in 0..<160 {
+            // The first try takes them all: most pictures have nothing in the way.
+            let chosen = attempt == 0 ? points : (0..<5).map { part in
+                points[(attempt * 7 + part * points.count / 5 + Int(random.next() % UInt64(points.count / 5))) % points.count]
+            }
+            guard let fit = VeilPose.ellipse(through: chosen), HaloPose(fit).anisotropy < 1.7 else { continue }
+            let score = points.reduce(0.0) { $0 + max(0, 1 - fit.distance(of: $1) / 0.03) }
+            if score > most { (best, most) = (fit, score) }
+        }
+        for _ in 0..<2 {
+            guard let fit = best else { return nil }
+            let close = points.filter { fit.distance(of: $0) < 0.025 }
+            guard close.count > 16, let finer = VeilPose.ellipse(through: close) else { break }
+            best = finer
+        }
+        return best
+    }
+
     /// The most promising rotations of the outline. Views from the front come first; one set of leanings per picture after that, so that no
     /// single picture takes long.
-    private mutating func candidates(_ outline: VeilPose) -> [VeilPose] {
+    private mutating func candidates(_ outline: VeilPose, time: Double) -> [VeilPose] {
         let phase = search
         search = (search + 1) % 5
-        var found: [(score: Double, pose: VeilPose)] = []
+        // The same sweep in every picture, kept: at the right rotation the pattern comes and goes with the symbols. Stripes and stains stay.
+        let base = outline.stretched(0.985, 0.985), steps = 180
+        let poses = (0..<steps).map { base.turned(Double($0) * 2 * .pi / Double(steps)) }, scores = poses.map(coarse)
+        sweeps.removeAll { time - $0.time > 0.7 }
+        sweeps.append((time, scores))
+        var found: [(score: Double, pose: VeilPose)] = zip(scores, poses).compactMap { abs($0) > 0.22 ? (abs($0), $1) : nil }
+        if sweeps.count >= 6, time - sweeps[0].time > 0.25 {
+            for step in 0..<steps {
+                guard let beat = Beat(sweeps.map { ($0.time - sweeps[0].time, $0.scores[step]) }), beat.strength > 0.5 else { continue }
+                // A wave in many pictures says more than one picture can.
+                found.append((beat.amplitude * beat.strength * 2, poses[step]))
+            }
+        }
         func turnAll(_ pose: VeilPose, steps: Int) {
             for step in 0..<steps {
                 let turned = pose.turned(Double(step) * 2 * .pi / Double(steps)), score = abs(coarse(turned))
@@ -319,7 +467,13 @@ struct VeilDetector: Sendable {
             }
         }
         found.sort { $0.score > $1.score }
-        return found.prefix(2).map(\.pose)
+        // Neighbouring rotations climb to the same place: one of them is enough.
+        var chosen: [VeilPose] = []
+        for (_, pose) in found where chosen.count < 5 {
+            let angle = atan2(pose.c, pose.a)
+            if chosen.allSatisfy({ abs(remainder(angle - atan2($0.c, $0.a), 2 * .pi)) > 0.12 }) { chosen.append(pose) }
+        }
+        return chosen
     }
 
     // MARK: Pattern
@@ -328,19 +482,21 @@ struct VeilDetector: Sendable {
     private func coarse(_ pose: VeilPose) -> Double {
         let size = pose.scale * VeilLayout.patch * 0.90
         guard size >= 1, size < Double(min(width, height)) / 2 else { return 0 }
-        let half = Int(size.rounded()), row = width + 1, area = Double(4 * half * half)
+        let half = Int(size.rounded()), wide = Int((pose.scale * VeilLayout.around).rounded()), row = width + 1
         var sum: Float = 0, square: Float = 0, product: Float = 0, total: Float = 0, balance: Float = 0
-        for chip in VeilLayout.sync {
-            let p = pose.map(chip.position) + 0.5
-            guard p.x >= Double(half), p.y >= Double(half), p.x < Double(width - half), p.y < Double(height - half) else { return 0 }
-            let i = (Int(p.y) - half) * row + Int(p.x) - half, j = i + 2 * half * row
-            @inline(__always) func light(_ table: [UInt32], _ dark: Double) -> Float {
+        @inline(__always) func light(_ place: SIMD2<Double>, _ half: Int) -> SIMD3<Float>? {
+            let p = pose.map(place) + 0.5
+            guard p.x >= Double(half), p.y >= Double(half), p.x < Double(width - half), p.y < Double(height - half) else { return nil }
+            let i = (Int(p.y) - half) * row + Int(p.x) - half, j = i + 2 * half * row, area = Double(4 * half * half)
+            @inline(__always) func value(_ table: [UInt32], _ dark: Double) -> Float {
                 let v = table[j + 2 * half] &- table[j] &- table[i + 2 * half] &+ table[i]
                 return Float(max(0, Double(v) / area - dark))
             }
-            let r = light(red, darkRed), g = light(green, darkGreen), b = light(blue, darkBlue)
-            let w = (r + g) / (r + g + 40)
-            let v = r / max(1, r + g) - slope * VeilTint.blue(r, g, b)
+            return SIMD3(value(red, darkRed), value(green, darkGreen), value(blue, darkBlue))
+        }
+        for chip in VeilLayout.sync {
+            guard let seen = light(chip.position, half), let near = light(chip.surroundings, wide) else { return 0 }
+            let colour = VeilMeasure.colour(seen, near), w = (seen.x + seen.y) / (seen.x + seen.y + 40), v = colour.red - slope * colour.blue
             sum += w * v
             square += w * v * v
             balance += w * chip.sign
@@ -351,13 +507,14 @@ struct VeilDetector: Sendable {
         return variance > 1e-6 ? Double((product - balance * sum / total) / variance.squareRoot()) : 0
     }
 
-    /// Correlation (-1...1) of the picture with the synchronisation pattern or, when `symbol` is given, with that whole symbol.
-    private func correlation(_ pose: VeilPose, symbol: [Float]? = nil) -> Double {
-        let chips = symbol == nil ? VeilLayout.sync : VeilLayout.data
+    /// Correlation (-1...1) of the picture with the synchronisation pattern or, when a look is given, with all of the symbol it shows.
+    private func correlation(_ pose: VeilPose, expecting look: VeilLook? = nil) -> Double {
+        let chips = look == nil ? VeilLayout.sync : VeilLayout.chips
         guard let values = values(pose, chips) else { return 0 }
         var product: Float = 0, sum: Float = 0, square: Float = 0
         for (chip, value) in zip(chips, values) {
-            product += chip.sign * (symbol?[chip.bit] ?? 1) * value
+            let expected = look.map { chip.bit < 0 ? ($0.sync > 0 ? 1 : -1) : ($0.bits[chip.bit] > 0 ? 1 : -1) } ?? Float(1)
+            product += chip.sign * expected * value
             sum += value
             square += value * value
         }
@@ -366,8 +523,8 @@ struct VeilDetector: Sendable {
     }
 
     /// Nudges the pose in its eight degrees of freedom as long as the correlation grows.
-    private func climb(_ start: VeilPose, rounds: Int, step first: Double = 1, symbol: [Float]? = nil) -> VeilPose {
-        func value(_ pose: VeilPose) -> Double { symbol == nil ? abs(correlation(pose)) : correlation(pose, symbol: symbol) }
+    private func climb(_ start: VeilPose, rounds: Int, step first: Double = 1, expecting look: VeilLook? = nil) -> VeilPose {
+        func value(_ pose: VeilPose) -> Double { look == nil ? abs(correlation(pose)) : correlation(pose, expecting: look) }
         var pose = start, score = value(pose), step = first
         for _ in 0..<rounds {
             var moved = false
@@ -399,31 +556,11 @@ struct VeilDetector: Sendable {
         return pose
     }
 
-    /// - Parameters:
-    ///   - fresh: a new find: evidence from elsewhere does not count.
-    ///   - again: a second look at the same picture, which replaces the first.
-    private mutating func decode(at pose: VeilPose, fresh: Bool = false, again: Bool = false) -> VeilFrame.Decoded? {
-        let sync = correlation(pose)
-        guard abs(sync) > (fresh ? 0.25 : 0.15) else { return nil }
+    /// The soft values at `pose`. Nil when part of the globe is outside the picture.
+    private func look(at pose: VeilPose, time: Double) -> VeilLook? {
         guard let values = values(pose, VeilLayout.data) else { return nil }
-        var soft = [Float](repeating: 0, count: VeilLayout.dataBits)
-        for (chip, value) in zip(VeilLayout.data, values) { soft[chip.bit] += chip.sign * value }
-
-        if again { evidence = evidenceBefore } else { evidenceBefore = evidence }
-        // The sync pattern turns over with every symbol: a new sign means a new symbol, and the old evidence is about the last one.
-        if fresh || sync * polarity <= 0 {
-            for bit in evidence.indices { evidence[bit] = 0 }
-        }
-        polarity = sync
-        for bit in evidence.indices { evidence[bit] += soft[bit] * Float(abs(sync)) }
-        return VeilFrame.decode(evidence) ?? (fresh ? nil : VeilFrame.decode(soft))
-    }
-
-    /// Once a symbol is known, its data chips tell where the globe is, not only the synchronisation ones.
-    private mutating func keep(_ frame: VeilFrame.Decoded, _ pose: VeilPose) -> Reading {
-        let exact = climb(pose, rounds: 1, step: 0.5, symbol: VeilFrame.encode(seed: frame.seed, block: frame.block))
-        tracked = exact
-        missed = 0
-        return Reading(frame: frame, pose: exact)
+        var bits = [Float](repeating: 0, count: VeilLayout.dataBits)
+        for (chip, value) in zip(VeilLayout.data, values) { bits[chip.bit] += chip.sign * value }
+        return VeilLook(time: time, sync: Float(correlation(pose)), bits: bits)
     }
 }
