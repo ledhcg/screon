@@ -40,8 +40,14 @@ public struct KeyHold: Sendable, Equatable {
     public mutating func capture(_ messages: [InputIntent], label: String) -> [InputIntent]? {
         guard state == .armed else { return nil }
         var strokes: [KeyStroke] = []
-        for case .key(let stroke) in messages where stroke.isDown && !strokes.contains(where: { $0.keysym == stroke.keysym }) {
-            strokes.append(stroke)
+        for message in messages {
+            let pressed: [KeyStroke] = switch message {
+            case .key(let stroke) where stroke.isDown: [stroke]
+            // The on-screen keyboard sends characters, not keys: hold the keys that type them.
+            case .text(let text): KeyboardState.typingKeysyms(text).map { KeyStroke(keysym: $0, isDown: true) }
+            default: []
+            }
+            for stroke in pressed where !strokes.contains(where: { $0.keysym == stroke.keysym }) { strokes.append(stroke) }
         }
         guard !strokes.isEmpty else { return [] } // nothing typable (an emoji with no keysym): stay armed
         held = strokes

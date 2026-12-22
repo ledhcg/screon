@@ -436,13 +436,12 @@ struct KeyBar: View {
     private var holdButton: some View {
         Button { controller.toggleKeyHold() } label: {
             switch controller.keyHold {
-            case .off: Text("Hold")
-            case .armed: Text("Hold…")
-            case .holding(_, let label): Text("Hold \(label)")
+            case .off: KeyCapText(String(localized: "Hold"))
+            case .armed: KeyCapText(String(localized: "Hold…"))
+            case .holding(_, let label): KeyCapText(String(localized: "Hold \(label)"))
             }
         }
-        .buttonStyle(.borderedProminent)
-        .tint(controller.keyHold == .off ? .gray : .blue)
+        .buttonStyle(KeyCapStyle(isSelected: controller.keyHold != .off))
         .accessibilityLabel("Hold key")
         .accessibilityValue(holdAccessibilityValue)
         .accessibilityAddTraits(controller.keyHold == .off ? [] : .isSelected)
@@ -476,7 +475,7 @@ struct KeyBar: View {
                     Divider().frame(height: 24).overlay(Theme.hairline)
                 }
                 holdButton
-                Divider().frame(height: 24)
+                Divider().frame(height: 24).overlay(Theme.hairline)
                 clipboardControls
                 Divider().frame(height: 24).overlay(Theme.hairline)
                 ForEach(Self.keys, id: \.0) { key, symbol, name in
