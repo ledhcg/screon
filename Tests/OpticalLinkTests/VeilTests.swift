@@ -130,6 +130,7 @@ struct VeilCodeTests {
     }
 }
 
+#if DEBUG // the software camera is not part of a release build
 @Suite("Hidden signal: through a software camera")
 struct VeilScanTests {
     private func camera(_ change: (inout VeilCamera) -> Void) -> VeilCamera {
@@ -209,3 +210,4 @@ struct VeilScanTests {
         #expect(look(250, 210, 100).misplaced == [.offCentre])
     }
 }
+#endif
