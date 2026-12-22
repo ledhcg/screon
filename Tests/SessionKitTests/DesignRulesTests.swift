@@ -1,85 +1,87 @@
 import Foundation
 import Testing
 
-/// `.claude/rules/design-system.md` as a test: the app's UI code may not go around `DesignSystem.swift`. It reads the app's own sources,
-/// so a change that brings the old look back (frosted grey bars, hard corners, blue icons) fails here instead of on someone's iPad.
-@Suite("Design system rules", .timeLimit(.minutes(1)))
+/// `.claude/rules/design-system.md` as a test: the views of both apps are made of `DesignKit` and nothing else. It reads their sources, so a
+/// system control, a colour made on the spot or an SF Symbol fails here instead of on someone's screen.
+@Suite("Design rules", .timeLimit(.minutes(1)))
 struct DesignRulesTests {
-    private static let appDirectory = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("App/ScreonApp")
+    private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
-    /// Every Swift file of the app with its lines, except the design system itself (it is where these things are allowed to be made).
-    private static func sources() throws -> [(name: String, lines: [String])] {
-        let files = FileManager.default.enumerator(at: appDirectory, includingPropertiesForKeys: nil)?
-            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" } ?? []
-        try #require(!files.isEmpty, "the app sources were not found at \(appDirectory.path)")
-        return try files.filter { $0.lastPathComponent != "DesignSystem.swift" }.map {
-            ($0.lastPathComponent, try String(contentsOf: $0, encoding: .utf8).components(separatedBy: "\n"))
-        }
-    }
-
-    private static func offences(_ matches: (String, [String], Int) -> Bool) throws -> [String] {
-        try sources().flatMap { file in
-            file.lines.indices.compactMap { index -> String? in
-                let line = file.lines[index].trimmingCharacters(in: .whitespaces)
-                guard !line.hasPrefix("//") else { return nil } // a comment may say what it replaced
-                return matches(line, file.lines, index) ? "\(file.name):\(index + 1): \(line)" : nil
+    /// The lines of both apps that are code, by file.
+    private static func lines(of directories: [String] = ["App/ScreonApp", "Helper/ScreonHelper"]) throws -> [(place: String, text: String)] {
+        var result: [(String, String)] = []
+        for directory in directories {
+            let files = FileManager.default.enumerator(at: root.appendingPathComponent(directory), includingPropertiesForKeys: nil)?
+                .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" } ?? []
+            try #require(!files.isEmpty, "no sources in \(directory)")
+            for file in files {
+                for (index, line) in try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n").enumerated() {
+                    let text = line.trimmingCharacters(in: .whitespaces)
+                    if !text.hasPrefix("//") { result.append(("\(file.lastPathComponent):\(index + 1)", text)) }
+                }
             }
         }
+        return result
     }
 
-    @Test func noFrostedGlassOverARemoteScreen() throws {
-        let found = try Self.offences { line, _, _ in
-            [".ultraThinMaterial", ".thinMaterial", ".regularMaterial", ".thickMaterial", "UIBlurEffect"].contains { line.contains($0) }
+    private static func offences(_ pattern: String, allowing exceptions: [String] = []) throws -> String {
+        let expression = try Regex(pattern)
+        return try lines().filter { line in
+            line.text.contains(expression) && !exceptions.contains { line.place.hasPrefix($0) }
+        }.map { "\($0.place): \($0.text)" }.joined(separator: "\n")
+    }
+
+    @Test func noSystemControls() throws {
+        for (pattern, instead) in [
+            (#"\b(List|Form|Section|GroupBox)\s*[({]"#, "Panel and Row"),
+            (#"\bNavigation(Stack|SplitView|View|Link)\b|\.toolbar\s*[({]|\bToolbarItem"#, "ScreenHeader"),
+            (#"\.sheet\("#, ".panel"), (#"\.(alert|confirmationDialog)\("#, ".dialog"),
+            (#"(^|[^.\w])(Menu|Picker)\s*[({]|\.contextMenu"#, "MenuButton, ChoiceRow or Segments"),
+            (#"(^|[^.\w])(Toggle|TextField|SecureField|ProgressView|ContentUnavailableView|Divider|LabeledContent|DisclosureGroup)\s*[({]"#, "the ones of DesignKit"),
+            (#"\.buttonStyle\(\.(bordered|borderedProminent|borderless|link|plain|glass)"#, "ActionStyle, RoundStyle, KeyStyle or PressableStyle"),
+        ] {
+            let found = try Self.offences(pattern)
+            #expect(found.isEmpty, "use \(instead):\n\(found)")
         }
-        #expect(found.isEmpty, "use chromePill()/chromeBanner()/chromeCard() instead:\n\(found.joined(separator: "\n"))")
+    }
+
+    @Test func noSystemIcons() throws {
+        let found = try Self.offences(#"systemImage|systemName|systemSymbolName"#)
+        #expect(found.isEmpty, "use IconView with an Icon:\n\(found)")
+    }
+
+    @Test func noColoursSizesOrGlassOfTheirOwn() throws {
+        // The glow behind a finished orb belongs to the orb.
+        let glow = ["ScanView.swift", "PairingView.swift", "OrbGlow.swift"]
+        let colours = try Self.offences(#"(^|[^r])Color\((red|white|hue|\.sRGB)|Color\.(red|blue|green|orange|yellow|gray|accentColor)\b|foregroundStyle\(\.(secondary|tertiary|primary|white|red|orange|green|blue|tint)"#, allowing: glow)
+        #expect(colours.isEmpty, "use Paint:\n\(colours)")
+        let sizes = try Self.offences(#"\.font\(\.system\(size|\.font\(\.(body|headline|title|caption|footnote|subheadline|callout)"#)
+        #expect(sizes.isEmpty, "use type(_:):\n\(sizes)")
+        let glass = try Self.offences(#"(ultraThin|thin|regular|thick)Material|UIBlurEffect|glassEffect|\.tint\(Paint"#, allowing: ["Views.swift"]) // the system's Paste button takes a tint
+        #expect(glass.isEmpty, "surfaces are solid:\n\(glass)")
     }
 
     @Test func everyCornerIsContinuous() throws {
-        let swiftUI = try Self.offences { line, _, _ in
-            line.contains("RoundedRectangle(cornerRadius:") && !line.contains(".continuous")
-        }
-        #expect(swiftUI.isEmpty, "add `style: .continuous`:\n\(swiftUI.joined(separator: "\n"))")
-        let uiKit = try Self.offences { line, lines, index in
-            guard line.contains("layer.cornerRadius") else { return false }
-            return !lines[max(0, index - 3)...min(lines.count - 1, index + 3)].contains { $0.contains("cornerCurve") }
-        }
-        #expect(uiKit.isEmpty, "set `layer.cornerCurve = .continuous` beside it:\n\(uiKit.joined(separator: "\n"))")
+        let found = try Self.offences(#"RoundedRectangle\(cornerRadius:"#)
+        #expect(found.isEmpty, "use .rounded(Metrics.Radius…):\n\(found)")
+        let kit = try Self.lines(of: ["Sources/DesignKit"]).filter { $0.text.contains("RoundedRectangle(cornerRadius:") && !$0.text.contains(".continuous") }
+        #expect(kit.isEmpty)
     }
 
-    @Test func noRawBlueAndNoGlobalTint() throws {
-        let found = try Self.offences { line, _, _ in
-            line.contains("Color.blue") || line.contains(".foregroundStyle(.blue)") || line.contains(".tint(.blue)")
-        }
-        #expect(found.isEmpty, "the accent is Theme.accent, used for selection only; a global tint paints menu icons:\n\(found.joined(separator: "\n"))")
-        let globalTint = try Self.offences { line, _, _ in line.contains(".tint(Theme.accent)") }
-        #expect(globalTint.isEmpty, "do not tint a whole screen with the accent; a menu inside it would paint its icons blue:\n\(globalTint.joined(separator: "\n"))")
+    /// The orb brings its own colours: neither app may offer to choose them.
+    @Test func nobodyChoosesTheColoursOfAnOrb() throws {
+        let found = try Self.offences(#"OrbPalettePicker|setPalette|"orbPalette""#, allowing: ["HelperModel.swift"]) // forgets what an older version saved
+        #expect(found.isEmpty, "\(found)")
     }
 
-    @Test func theDesignSystemFileExistsAndIsWhatTheRuleSays() throws {
-        let text = try String(contentsOf: Self.appDirectory.appendingPathComponent("DesignSystem.swift"), encoding: .utf8)
-        for needed in ["enum Theme", "ChromeRoundButtonStyle", "KeyCapStyle", "QuickActionStyle", "chromeSheet", "static let hit: CGFloat = 44", "SettingsSheet", "DestructiveWideButton", "enum Haptics"] {
-            #expect(text.contains(needed), "DesignSystem.swift lost `\(needed)`")
-        }
-    }
-
-    /// Every touch is felt: each button style of the design system adds the press haptic, so a screen that uses them gets it for free.
+    /// Every touch is felt: each button style of the package adds the press haptic.
     @Test func everyButtonStyleGivesHapticFeedback() throws {
-        let text = try String(contentsOf: Self.appDirectory.appendingPathComponent("DesignSystem.swift"), encoding: .utf8)
-        let styles = text.components(separatedBy: "\n").enumerated().filter { $0.element.contains(": ButtonStyle {") }.map(\.offset)
-        try #require(styles.count >= 5, "the button styles of the design system were not found")
-        let lines = text.components(separatedBy: "\n")
-        for (position, start) in styles.enumerated() {
-            let end = position + 1 < styles.count ? styles[position + 1] : lines.count
-            let body = lines[start..<end].joined(separator: "\n")
-            #expect(body.contains("pressHaptic"), "the button style at line \(start + 1) has no haptic: add `.pressHaptic(configuration.isPressed)`")
+        let text = try Self.lines(of: ["Sources/DesignKit"]).map(\.text)
+        let starts = text.indices.filter { text[$0].contains(": ButtonStyle {") }
+        try #require(starts.count >= 5)
+        for start in starts where !text[start].contains("struct PlainPress") {
+            let body = text[start...].dropFirst().prefix { !$0.contains(": ButtonStyle {") && !$0.hasPrefix("public struct") }
+            #expect(body.contains { $0.contains("pressHaptic") }, "no haptic: \(text[start])")
         }
-    }
-
-    /// One key size: a key never grows with its label, so no screen asks for a width of its own.
-    @Test func keysAreOneSize() throws {
-        let found = try Self.offences { line, _, _ in line.contains("KeyCapStyle(") && line.contains("fixedWidth") }
-        #expect(found.isEmpty, "every key is Theme.Size.key; use KeyCapText for a word:\n\(found.joined(separator: "\n"))")
     }
 }

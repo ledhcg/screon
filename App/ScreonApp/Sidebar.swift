@@ -1,3 +1,4 @@
+import DesignKit
 import InputKit
 import SessionKit
 import SwiftUI
@@ -52,30 +53,30 @@ struct Sidebar: View {
                     onDown: { controller.modifierTouchDown(modifier) }, onUp: { controller.modifierTouchUp(modifier) }
                 )
             }
-            Divider().overlay(Theme.hairline).padding(.vertical, 4)
-            SidebarButton(label: String(localized: "Undo"), systemImage: "arrow.uturn.backward") { controller.undo() }
+            Rectangle().fill(.paint(.line)).frame(width: 28, height: 1).padding(.vertical, 4)
+            SidebarButton(label: String(localized: "Undo"), icon: .undo) { controller.undo() }
                 .disabled(!acceptsInput)
             SidebarButton(label: "Escape", text: "esc") { controller.press(.escape) }
                 .disabled(!acceptsInput)
             Spacer(minLength: 8)
-            SidebarButton(label: String(localized: "Keyboard"), systemImage: "keyboard", isSelected: controller.isKeyboardVisible) {
+            SidebarButton(label: String(localized: "Keyboard"), icon: .keyboard, isSelected: controller.isKeyboardVisible) {
                 controller.toggleKeyboard()
             }
             .disabled(!acceptsInput)
-            SidebarButton(label: String(localized: "Extra keys"), systemImage: "rectangle.grid.1x2", isSelected: controller.isKeyBarVisible) {
+            SidebarButton(label: String(localized: "Extra keys"), icon: .extraKeys, isSelected: controller.isKeyBarVisible) {
                 controller.toggleKeyBar()
             }
             .disabled(!acceptsInput)
-            SidebarButton(label: String(localized: "Disconnect from \(name)"), systemImage: "xmark", isDestructive: true) { controller.disconnect() }
+            SidebarButton(label: String(localized: "Disconnect from \(name)"), icon: .close, isDestructive: true) { controller.disconnect() }
         }
         .padding(.vertical, 12)
         .frame(width: Self.width)
         .frame(maxHeight: .infinity)
-        .background(Theme.chromeBar.ignoresSafeArea())
+        .background(Paint.surface.color.ignoresSafeArea())
         .overlay(alignment: Self.edgeAlignment(for: controller.sidebarPosition)) {
-            Rectangle().fill(Theme.hairline).frame(width: 1).ignoresSafeArea() // the edge toward the Mac screen
+            Rectangle().fill(.paint(.rim)).frame(width: 1).ignoresSafeArea() // the edge toward the Mac screen
         }
-        .environment(\.colorScheme, .dark)
+        .alwaysDark()
     }
 }
 
@@ -99,21 +100,14 @@ private struct ModifierKeyButton: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            RoundedRectangle(cornerRadius: Theme.Radius.key, style: .continuous)
-                .fill(state == .up ? Theme.chromeRaised : state == .held ? Theme.accent.opacity(0.75) : Theme.accent)
-            KeyCapText(symbol)
-                .foregroundStyle(Theme.onChrome)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if state == .locked {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(5)
+        KeyCap(isSelected: state != .up, isPressed: state == .held, isEnabled: isEnabled) {
+            ZStack(alignment: .bottomTrailing) {
+                KeyText(symbol).frame(maxWidth: .infinity, maxHeight: .infinity)
+                if state == .locked { IconView(.lock, size: 12, isBold: true).padding(3) }
             }
         }
-        .frame(width: Theme.Size.key.width, height: Theme.Size.key.height)
-        .opacity(isEnabled ? 1 : 0.35)
+        .offset(y: state == .held ? 1.5 : 0)
+        .animation(Motion.press, value: state)
         .accessibilityHidden(true)
         .overlay {
             PressArea(
@@ -127,7 +121,7 @@ private struct ModifierKeyButton: View {
 /// A plain sidebar button (tap to act).
 private struct SidebarButton: View {
     let label: String
-    var systemImage: String?
+    var icon: Icon?
     var text: String?
     var isSelected = false
     var isDestructive = false
@@ -135,13 +129,13 @@ private struct SidebarButton: View {
 
     var body: some View {
         Button(action: action) {
-            if let systemImage {
-                Image(systemName: systemImage)
+            if let icon {
+                IconView(icon, size: 20)
             } else if let text {
-                KeyCapText(text)
+                KeyText(text)
             }
         }
-        .buttonStyle(KeyCapStyle(isSelected: isSelected, isDestructive: isDestructive))
+        .buttonStyle(KeyStyle(isSelected: isSelected, isDanger: isDestructive))
         .accessibilityLabel(label)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

@@ -1,4 +1,5 @@
 import ConnectionKit
+import DesignKit
 import InputKit
 import LinkProtocol
 import RemoteDisplay
@@ -302,6 +303,7 @@ struct RemoteWindowSceneView: View {
     @State private var pairing: SavedConnection?
     @State private var showsSettings = false
     @State private var showsMenus = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(AppModePreferences.openStyleKey) private var openStyle = AppOpenStyle.separateWindows.rawValue
 
     init(role: SceneRole, computerID: UUID, windowRef: String) {
@@ -338,22 +340,23 @@ struct RemoteWindowSceneView: View {
         return WindowRef(window: window, in: connection.workspace)?.encoded
     }
 
+    private var showsSwitcher: Binding<Bool> { Binding(get: { phone?.showsSwitcher ?? false }, set: { phone?.showsSwitcher = $0 }) }
+
+    /// One of this scene's sheets is over the window: the keyboard belongs to the sheet then (Escape closes it), not to the Mac.
+    private var hasSheet: Bool { showsSettings || showsMenus || showsSwitcher.wrappedValue }
+
     var body: some View {
         let shown = presentation
         ZStack {
-            AppWindowRepresentable(model: model, acceptsInput: shown.overlay?.coversWindow != true)
+            AppWindowRepresentable(model: model, acceptsInput: shown.overlay?.coversWindow != true, isCovered: hasSheet)
                 .ignoresSafeArea()
             if let overlay = shown.overlay {
-                RemoteWindowOverlayView(overlay: overlay, perform: perform)
+                RemoteWindowOverlayView(overlay: overlay, perform: perform).transition(.opacity)
             }
             VStack {
                 if let banner = shown.banner {
-                    Label(banner.text, systemImage: "lock.fill")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.onChrome)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .chromeBanner()
+                    Banner(Text(verbatim: banner.text), icon: banner == .secureInput ? .lock : .alert, paint: .warning)
+                        .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                         .accessibilityIdentifier("secure-input-banner")
                 }
                 Spacer()
@@ -362,8 +365,9 @@ struct RemoteWindowSceneView: View {
             .allowsHitTesting(false)
             topBar
         }
-        .background(.black)
-        .preferredColorScheme(.dark) // a Mac window is chrome over black: its menus and alerts are dark too
+        .animation(Motion.when(reduceMotion, Motion.surface), value: shown.banner)
+        .animation(Motion.fade, value: shown.overlay == nil)
+        .background { Paint.canvas.color.ignoresSafeArea() }
         .background {
             SceneBridge(
                 onScene: { scene in model.sceneAvailable(scene) },
@@ -400,25 +404,28 @@ struct RemoteWindowSceneView: View {
             activity.userInfo = ["computer": computerID.uuidString, "ref": activityReference ?? ""]
             activity.isEligibleForHandoff = false
         }
-        .sheet(item: $pairing) { computer in
+        .fullScreenCover(item: $pairing) { computer in
             AppModePairingView(computer: computer, model: computers) {
                 pairing = nil
                 model.connection?.retry()
             }
         }
-        .sheet(isPresented: $showsSettings) {
-            WindowSettingsSheet(model: model, isPhone: phone != nil, openDesktop: { perform(.openDesktop) }, closeScene: { closeScene() })
-                .presentationDetents([.medium, .large])
+        .panel(isPresented: $showsSettings, title: Text("Options")) {
+            WindowSettingsSheet(
+                model: model, isPhone: phone != nil, close: { showsSettings = false }, openDesktop: { perform(.openDesktop) }, closeScene: { closeScene() })
         }
-        .sheet(isPresented: $showsMenus) {
-            RemoteMenuSheet(model: model)
-                .presentationDetents([.medium, .large])
+        .panel(isPresented: $showsMenus, title: Text("Menus")) {
+            RemoteMenuSheet(model: model) { showsMenus = false }
         }
-        .sheet(isPresented: Binding(get: { phone?.showsSwitcher ?? false }, set: { phone?.showsSwitcher = $0 })) {
+        .panel(isPresented: showsSwitcher, title: Text("Windows")) {
             if let connection = model.connection, let phone {
                 WindowSwitcherSheet(connection: connection, computerID: computerID, current: model.boundWindow, phone: phone)
             }
         }
+        .hostsOverlays()
+        // Everything over a Mac window is dark in any theme.
+        .alwaysDark()
+        .preferredColorScheme(.dark)
     }
 
     // MARK: Top bar
@@ -430,9 +437,9 @@ struct RemoteWindowSceneView: View {
                     Button {
                         phone.showsSwitcher = true
                     } label: {
-                        Image(systemName: "rectangle.stack")
+                        IconView(.stack, size: 20)
                     }
-                    .buttonStyle(ChromeRoundButtonStyle())
+                    .buttonStyle(RoundStyle())
                     .accessibilityLabel("Windows")
                     .accessibilityIdentifier("window-switcher-button")
                 }
@@ -448,43 +455,27 @@ struct RemoteWindowSceneView: View {
     }
 
     private func tabBar(_ items: [WindowSwitcherItem]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(items) { item in
-                    Button {
-                        model.switchTo(item.id)
-                    } label: {
-                        Text(item.title.isEmpty ? item.appName : item.title)
-                            .lineLimit(1)
-                            .font(.footnote.weight(item.isCurrent ? .semibold : .regular))
-                            .foregroundStyle(Theme.onChrome)
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: Theme.Size.hit - 8)
-                            .background(item.isCurrent ? Theme.accent : Theme.chrome, in: Capsule())
-                            .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(HapticPlainStyle())
-                    .accessibilityIdentifier("tab-\(item.id.rawValue)")
-                }
-            }
-        }
+        DockTabs(
+            items.map { DockTabs.Item($0.id, title: $0.title.isEmpty ? $0.appName : $0.title, identifier: "tab-\($0.id.rawValue)") },
+            selection: items.first(where: \.isCurrent)?.id
+        ) { model.switchTo($0) }
         .frame(maxWidth: 520)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("window-tabs")
     }
 
     /// The Mac app's menu bar: a button that opens the menus as a bottom sheet (also the way to them where the system menu bar is not shown).
     private var menusButton: some View {
-        Button { showsMenus = true } label: { Image(systemName: "filemenu.and.selection") }
-            .buttonStyle(ChromeRoundButtonStyle())
+        Button { showsMenus = true } label: { IconView(.menu, size: 20) }
+            .buttonStyle(RoundStyle())
             .accessibilityLabel("Menus")
             .accessibilityIdentifier("menus-button")
     }
 
     /// The options button: opens the window's settings sheet.
     private var windowMenu: some View {
-        Button { showsSettings = true } label: { Image(systemName: "ellipsis") }
-            .buttonStyle(ChromeRoundButtonStyle())
+        Button { showsSettings = true } label: { IconView(.more, size: 20) }
+            .buttonStyle(RoundStyle())
             .accessibilityLabel("Window options")
             .accessibilityIdentifier("window-menu")
     }
@@ -520,25 +511,28 @@ struct RemoteWindowSceneView: View {
     }
 }
 
+extension RemoteWindowOverlay {
+    /// The sign of what is wrong.
+    var icon: Icon {
+        switch self {
+        case .connecting, .reconnecting, .lookingForWindow, .waitingForFirstFrame: .refresh
+        case .windowClosed, .appQuit: .closeWindow
+        case .macLocked: .lock
+        case .permissionMissing: .shieldAlert
+        case .versionMismatch: .download
+        case .deviceRevoked, .identityChanged, .denied: .shieldAlert
+        case .replaced, .connectionLost: .weakSignal
+        case .waitingForNetwork: .offline
+        case .tailscaleNotConnected, .tailscaleTurnedOff: .network
+        }
+    }
+}
+
 /// The message over (or instead of) a window, with its buttons.
 @available(iOS 26, *)
 struct RemoteWindowOverlayView: View {
     let overlay: RemoteWindowOverlay
     let perform: (RemoteWindowAction) -> Void
-
-    private var symbol: String {
-        switch overlay {
-        case .connecting, .reconnecting, .lookingForWindow, .waitingForFirstFrame: "arrow.triangle.2.circlepath"
-        case .windowClosed, .appQuit: "macwindow.badge.plus"
-        case .macLocked: "lock.fill"
-        case .permissionMissing: "hand.raised.fill"
-        case .versionMismatch: "arrow.down.app"
-        case .deviceRevoked, .identityChanged, .denied: "exclamationmark.shield"
-        case .replaced, .connectionLost: "wifi.exclamationmark"
-        case .waitingForNetwork: "wifi.slash"
-        case .tailscaleNotConnected, .tailscaleTurnedOff: "network.slash"
-        }
-    }
 
     private var isBusy: Bool {
         switch overlay {
@@ -549,40 +543,55 @@ struct RemoteWindowOverlayView: View {
 
     var body: some View {
         ZStack {
-            if overlay.coversWindow { Color.black.opacity(0.78).ignoresSafeArea() } else { Color.black.opacity(0.25).ignoresSafeArea() }
+            Paint.canvas.color.opacity(overlay.coversWindow ? 0.78 : 0.25).ignoresSafeArea()
             VStack(spacing: 14) {
-                if isBusy { ProgressView().controlSize(.large) } else { Image(systemName: symbol).font(.system(size: 38)).foregroundStyle(Theme.onChromeSecondary) }
-                Text(overlay.title).font(.headline).multilineTextAlignment(.center)
-                if let message = overlay.message {
-                    Text(message).font(.subheadline).foregroundStyle(Theme.onChromeSecondary).multilineTextAlignment(.center)
+                if isBusy {
+                    Spinner(size: 36).foregroundStyle(Paint.accent.color).padding(.bottom, 2)
+                } else {
+                    DrawnIcon(overlay.icon, size: 40).foregroundStyle(Paint.accent.color)
                 }
-                HStack(spacing: 12) {
-                    ForEach(overlay.actions, id: \.self) { action in
-                        if action == overlay.actions.first {
-                            Button(action.title) { perform(action) }.buttonStyle(.borderedProminent).tapHaptic()
-                        } else {
-                            Button(action.title) { perform(action) }.buttonStyle(.bordered).tapHaptic()
-                        }
+                Group {
+                    Text(verbatim: overlay.title).type(.heading)
+                    if let message = overlay.message { Text(verbatim: message).type(.body, .inkSoft) }
+                }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true) // never cut short: some of it is a warning about who the Mac is
+                if !overlay.actions.isEmpty {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) { buttons(isWide: false) }
+                        VStack(spacing: 8) { buttons(isWide: true) }
                     }
+                    .padding(.top, 4)
                 }
             }
             .padding(24)
             .frame(maxWidth: 380)
-            .foregroundStyle(Theme.onChrome)
-            .chromeCard()
+            .dock(.rounded(Metrics.Radius.card))
+            .arrives()
+            .padding(16)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("window-status")
         }
     }
-}
 
-extension RemoteWindowAction: Hashable {}
+    private func buttons(isWide: Bool) -> some View {
+        ForEach(overlay.actions, id: \.self) { action in
+            Button { perform(action) } label: { Text(verbatim: action.title) }
+                .buttonStyle(ActionStyle(action == overlay.actions.first && !isBusy ? .primary : .quiet, isWide: isWide))
+        }
+    }
+}
 
 /// Bridges `AppWindowView` into SwiftUI.
 @available(iOS 26, *)
 struct AppWindowRepresentable: UIViewRepresentable {
     let model: RemoteWindowSceneModel
     let acceptsInput: Bool
+    let isCovered: Bool
+
+    final class Coordinator { var wasCovered = false }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> AppWindowView {
         let view = AppWindowView(frame: .zero, device: nil)
@@ -594,8 +603,17 @@ struct AppWindowRepresentable: UIViewRepresentable {
 
     func updateUIView(_ view: AppWindowView, context: Context) {
         view.fitMode = model.fitMode
-        view.acceptsRemoteInput = acceptsInput
-        view.isSoftwareKeyboardVisible = model.isKeyboardVisible
+        view.acceptsRemoteInput = acceptsInput && !isCovered
+        let isKeyboardVisible = model.isKeyboardVisible
+        // The sheets are views of the same window, so nothing takes the keyboard from this view when one opens: it lets go by itself, or
+        // Escape and typing would still reach the Mac and the on-screen keyboard would stay under the sheet.
+        if isCovered {
+            if view.isFirstResponder { _ = view.resignFirstResponder() }
+        } else {
+            view.isSoftwareKeyboardVisible = isKeyboardVisible
+            if context.coordinator.wasCovered, !view.isFirstResponder { _ = view.becomeFirstResponder() }
+        }
+        context.coordinator.wasCovered = isCovered
         let window = model.boundWindow
         view.stream = window.flatMap { model.connection?.stream(for: $0) }
     }

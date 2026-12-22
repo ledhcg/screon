@@ -1,4 +1,5 @@
 import ConnectionKit
+import DesignKit
 import HaloDisplay
 import LinkKit
 import OpticalLink
@@ -52,6 +53,9 @@ struct ScanView: View {
     /// What was read. From then on the circle shows the same orb the other device shows, without its data.
     @State private var scanned: PairingMessage?
     @State private var outcome: Outcome?
+    /// While the camera starts an orb rests in the circle; then it opens and the camera looks through.
+    @State private var isOpening = true
+    @State private var restingPalette = OrbPalette.allCases.randomElement() ?? .glacierGold
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
 
@@ -66,7 +70,7 @@ struct ScanView: View {
                 ? CGPoint(x: proxy.size.width * 0.32, y: proxy.size.height / 2)
                 : CGPoint(x: proxy.size.width / 2, y: proxy.size.height * 0.40)
             ZStack {
-                Self.night
+                Paint.night.color
                 if showsCamera {
                     HaloCameraPreview(scanner: scanner, reticle: centre, radius: diameter / 2)
                         .accessibilityHidden(true)
@@ -84,17 +88,18 @@ struct ScanView: View {
                     }
                     .allowsHitTesting(false)
 
+                if isOpening {
+                    HaloView(message: nil, transmitting: false, resting: restingPalette)
+                        .frame(width: diameter / 0.75 * 0.94, height: diameter / 0.75 * 0.94)
+                        .position(centre)
+                        .transition(reduceMotion ? .opacity : .asymmetric(
+                            insertion: .scale(scale: 0.86).combined(with: .opacity), removal: .scale(scale: 1.5).combined(with: .opacity)))
+                        .accessibilityHidden(true)
+                }
+
                 if let scanned, !isFailed {
                     // The orb crosses over: it leaves the camera picture and lives in the circle, and turns into the check mark at the
                     // same moment as on the other screen (both start when the handshake ends).
-                    RadialGradient(
-                        colors: [Self.mint.opacity(isFinished ? 0.20 : 0.05), .clear], center: .center,
-                        startRadius: 0, endRadius: diameter * 0.95
-                    )
-                    .frame(width: diameter * 1.9, height: diameter * 1.9)
-                    .position(centre)
-                    .animation(.easeOut(duration: 1.2), value: isFinished)
-                    .accessibilityHidden(true)
                     HaloView(message: scanned, phase: isFinished ? .completed : .engaged, transmitting: false)
                         // The orb fills three quarters of its view; this makes it as large as the circle it was scanned in.
                         .frame(width: diameter / 0.75 * 0.94, height: diameter / 0.75 * 0.94)
@@ -115,18 +120,16 @@ struct ScanView: View {
                     // Starts at a fixed place under the circle, so the title does not jump when the lines below it come and go.
                     if !isWide { Spacer().frame(height: centre.y + diameter / 2 + 36) }
                     Text(title)
-                        .font(.title3.weight(.semibold))
+                        .type(.title)
                         .multilineTextAlignment(.center)
                         .contentTransition(.opacity)
                     if !detail.isEmpty {
                         Text(detail)
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.7))
+                            .type(.body, .inkSoft)
                             .multilineTextAlignment(.center)
                             .minimumScaleFactor(0.8)
                     }
                     actions
-                        .controlSize(.large)
                         .padding(.top, 10)
                     if !isWide { Spacer(minLength: 0) }
                 }
@@ -138,17 +141,19 @@ struct ScanView: View {
                 .animation(.easeInOut(duration: 0.25), value: stage)
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: scanned)
+            .animation(Motion.when(reduceMotion, .easeInOut(duration: 0.55)), value: isOpening)
+            .animation(.easeOut(duration: 0.4), value: showsCamera)
         }
         .ignoresSafeArea()
         // Outside `ignoresSafeArea`, so it stays clear of the status bar and the notch.
         .overlay(alignment: .topLeading) {
-            Button { finish() } label: { Image(systemName: "xmark") }
-                .buttonStyle(ChromeRoundButtonStyle())
+            Button { finish() } label: { IconView(.close) }
+                .buttonStyle(RoundStyle())
                 .accessibilityLabel("Close")
                 .padding(.leading, 16)
                 .padding(.top, 8)
         }
-        .foregroundStyle(.white)
+        .alwaysDark()
         .preferredColorScheme(.dark)
         .task { await run() }
         .onDisappear { scanner.stop() }
@@ -161,12 +166,10 @@ struct ScanView: View {
 
     // MARK: State in words
 
-    /// The background the orb lives on, here and on the Mac.
-    private static let night = Color(red: 0.008, green: 0.035, blue: 0.043)
-    private static let mint = Color(red: 0.34, green: 1, blue: 0.66)
 
     private var showsCamera: Bool {
-        switch stage {
+        guard !isOpening else { return false }
+        return switch stage {
         case .searching, .reading: true
         default: false
         }
@@ -199,61 +202,60 @@ struct ScanView: View {
             }
         }
         return switch stage {
-        case .starting: String(localized: "Starting the camera…")
-        case .searching: String(localized: "Put the orb inside the circle")
+        case .starting, .searching: String(localized: "Put the orb inside the circle")
         case .reading: String(localized: "Hold still…")
         case .connecting: String(localized: "Connecting…")
-        case .approving: String(localized: "Waiting for approval on the Mac…")
+        case .approving: String(localized: "Approve on your Mac")
         case .done(let text): text
         case .failed: String(localized: "Pairing didn't finish")
-        case .cameraDenied: String(localized: "Screon can't use the camera")
+        case .cameraDenied: String(localized: "Camera access is off")
         case .cameraUnavailable: String(localized: "No camera available")
         }
     }
 
     private var detail: String {
         switch stage {
-        case .starting, .connecting, .done: ""
-        case .searching:
+        case .connecting, .done, .reading, .approving, .cameraDenied, .cameraUnavailable: ""
+        case .starting, .searching:
+            // Where the orb is: without this there is nothing to point the camera at.
             if let appMode {
-                String(localized: "Open Screon on “\(appMode.computerName)” and choose Pair a Device.")
+                String(localized: "In Screon on “\(appMode.computerName)”, choose Pair a device.")
             } else {
-                String(localized: "On your Mac, open Screon and choose Pair a Device. To copy computers from another iPhone or iPad, open Send to Another Device there.")
+                String(localized: "In Screon on your Mac, choose Pair a device.")
             }
-        case .approving: String(localized: "Approve this device on the Mac with Touch ID or the account password.")
-        case .reading: String(localized: "Reading the orb.")
         case .failed(let reason): reason
-        case .cameraDenied: String(localized: "Allow camera access in Settings to scan an orb. You can still add a computer by typing its address.")
-        case .cameraUnavailable: String(localized: "This device has no camera Screon can use. Add the computer by typing its address instead.")
         }
     }
 
     @ViewBuilder private var actions: some View {
-        switch stage {
-        case .failed:
-            Button("Scan Again") { Task { await rescan() } }
-                .buttonStyle(.borderedProminent)
-        case .cameraDenied:
-            Button("Open Settings") {
-                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+        VStack(spacing: 8) {
+            switch stage {
+            case .failed:
+                Button("Scan again") { Task { await rescan() } }.buttonStyle(ActionStyle())
+            case .cameraDenied:
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                .buttonStyle(ActionStyle())
+            case .done:
+                Button("Continue") { finish() }.buttonStyle(ActionStyle())
+            default:
+                EmptyView()
             }
-            .buttonStyle(.borderedProminent)
-        case .cameraUnavailable where appMode == nil:
-            Button("Close") { finish() }
-                .buttonStyle(.borderedProminent)
-        case .done:
-            Button("Continue") { finish() }
-                .buttonStyle(.borderedProminent)
-        default:
-            EmptyView()
-        }
-        if appMode != nil, offersOtherWay {
-            Button("Pair without the camera") {
-                outcome = .withoutCamera
-                finish()
+            if appMode != nil, offersOtherWay {
+                Button("Pair without the camera") {
+                    outcome = .withoutCamera
+                    finish()
+                }
+                .buttonStyle(ActionStyle(.plain))
+                .accessibilityIdentifier("pairing-without-camera")
+            } else if stage == .cameraDenied || stage == .cameraUnavailable {
+                Button("Enter an address") {
+                    outcome = .withoutCamera
+                    finish()
+                }
+                .buttonStyle(ActionStyle(stage == .cameraDenied ? .plain : .primary))
             }
-            .padding(.top, 4)
-            .accessibilityIdentifier("pairing-without-camera")
         }
     }
 
@@ -281,6 +283,7 @@ struct ScanView: View {
     }
 
     private func run() async {
+        let opened = ContinuousClock.now
         do {
             try await scanner.start()
         } catch HaloCameraScanner.Failure.notAuthorized {
@@ -289,6 +292,11 @@ struct ScanView: View {
         } catch {
             stage = .cameraUnavailable
             return
+        }
+        if isOpening {
+            // Long enough to be seen as an orb that opens, short enough not to be waited for: the camera needs most of it anyway.
+            try? await Task.sleep(until: opened + .seconds(reduceMotion ? 0.3 : 0.9))
+            isOpening = false
         }
         if stage == .starting { stage = .searching }
         for await status in scanner.statuses {
@@ -379,8 +387,8 @@ private struct ProgressRing: View {
     }
 
     private func color(_ index: Int) -> Color {
-        if failed { return Color(red: 1, green: 0.45, blue: 0.4).opacity(0.8) }
-        guard index < collected else { return .white.opacity(collected == 0 ? 0.30 : 0.15) }
-        return finished ? Color(red: 0.62, green: 0.94, blue: 0.78) : Color(red: 0.26, green: 0.89, blue: 0.95)
+        if failed { return Paint.dangerDot.color }
+        // Neutral, so the orb is the only thing with a colour.
+        return index < collected || finished ? .white : .white.opacity(collected == 0 ? 0.30 : 0.18)
     }
 }

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **A look of its own.** Every screen of the iPhone, iPad and Mac app is drawn with Screon's own controls, icons, sheets, menus and animations
+  (`Sources/DesignKit`); nothing uses the system's lists, buttons or symbols any more. Graphite, black and white, so the orb is the only thing with a colour; green, amber and red only for a state.
+  A light and a dark theme to choose from. The orb looks exactly as before, on neutral black.
+- **Everything can be read.** Text and icons reach at least 4.5:1 on every surface, more with Increase Contrast; a test computes it. Before, placeholders were at
+  1.7:1, white on the blue accent at 3.2:1 and orange warnings at 2.3:1.
+- **The computer list** shows cards with labelled actions; on a wide iPad it is a sidebar with a page for each computer. A saved computer can be **edited**
+  (name, address, account). Changing the address or the account forgets the saved password, so it is never sent to another computer.
+- **Session options** are in four parts instead of one long list. The screen of the iPhone or iPad stays on during a session.
+- **Orbs choose their colours themselves.** Every code brings new ones; the colour picker is gone. While the scanner opens, an orb rests in the
+  circle and gives way to the camera.
+- Fix: on an iPad the App Mode window could come back alone, without a way to the list of computers. It has one now.
+- Shorter words everywhere: explanations of features are gone, warnings about security stay.
 - **The orb is just a globe now.** Its code can no longer be seen: no rings, no clusters, no gold markers, no dark gaps. It is an airy globe
   of fine dust with ridges that drift and breathe, and the code is a slight trade of red for green at equal brightness
   (`docs/pairing.md`). In simulated scans it is read in about 0.4 s.
@@ -10,7 +22,7 @@
   rim, a shaking hand, colour stripes or half of the pictures lost. The look of the orb is unchanged. The checksum of a
   scanned message grew from 8 to 32 bits.
 - **Six colours for the orb**: Glacier Gold, Aurora, Ember, Moonstone, Nebula, Jade. By default every new code wears another one, with a
-  soft change of colour; or choose one under the orb or in Settings. A button (⌘R on the Mac) makes a new code at once.
+  soft change of colour. A button (⌘R on the Mac) makes a new code at once.
 - The ring and the check mark of a finished pairing are made of loose, living grains instead of solid lines. The orb is drawn larger and
   with crisper stars, at the full resolution of the screen.
 - New orbs need the new scanner: update Screon on the iPhone or iPad and on the Mac together. The new scanner still reads old orbs.

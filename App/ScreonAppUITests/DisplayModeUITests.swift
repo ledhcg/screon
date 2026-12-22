@@ -83,7 +83,7 @@ final class DisplayModeUITests: XCTestCase {
         UIShots.save(app, "display-fill")
         XCTAssertTrue(snap.isContent(p.side) && snap.isContent(p.top), "fill: no black bars left")
 
-        choose("Native pixels (1:1)", in: app)
+        choose("Actual size", in: app)
         snap = try Snapshot(app)
         UIShots.save(app, "display-native")
         XCTAssertTrue(snap.isBlack(p.side) && snap.isBlack(p.top), "native pixels: the small 800x600-pixel picture sits in the middle")
@@ -93,7 +93,7 @@ final class DisplayModeUITests: XCTestCase {
     func testTheChosenModeIsRememberedAcrossLaunches() throws {
         let suite = "ui-display-\(UUID().uuidString)"
         var (app, screen) = launch(suite: suite)
-        choose("Native pixels (1:1)", in: app)
+        choose("Actual size", in: app)
         app.terminate()
         (app, screen) = launch(suite: suite)
         let snap = try Snapshot(app)

@@ -70,24 +70,19 @@ struct LinkHostTests {
         await stream.close()
     }
 
-    @Test func codesWearTheChosenColoursOrNewOnesEachTime() async throws {
+    /// Nobody chooses the colours of an orb: every code brings its own, never the same twice in a row, and all of them come up.
+    @Test func everyCodeWearsColoursOfItsOwn() async throws {
         var test = try await TestHost()
         defer { Task { [host = test.host] in await host.stop() } }
-        await test.host.setPalette(.nebula)
-        let first = try await test.beginPairing()
-        #expect(first.palette == .nebula)
-        await test.host.setPalette(.jade)
-        await test.host.refreshCode()
-        let second = try await test.nextCode()
-        #expect(second.palette == .jade && second.secret != first.secret)
-        await test.host.setPalette(nil)
-        var last = second.palette
-        for _ in 0..<12 {
+        var last = try await test.beginPairing(), seen: Set<OrbPalette> = [last.palette]
+        for _ in 0..<60 where seen.count < OrbPalette.allCases.count {
             await test.host.refreshCode()
             let code = try await test.nextCode()
-            #expect(code.palette != last, "a refreshed code must look new")
-            last = code.palette
+            #expect(code.palette != last.palette && code.secret != last.secret, "a refreshed code must look new")
+            seen.insert(code.palette)
+            last = code
         }
+        #expect(seen.count == OrbPalette.allCases.count)
     }
 
     @Test func refreshingWithoutACodeOnShowDoesNothing() async throws {

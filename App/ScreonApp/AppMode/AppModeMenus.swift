@@ -130,35 +130,6 @@ extension UIResponder {
     }
 }
 
-/// The menus of a Mac app as a SwiftUI menu, for the toolbar "Menus" button (the fallback where the menu bar is not shown).
-struct RemoteMenuItems: View {
-    let entries: [RemoteMenuEntry]
-    let press: ([UInt16]) -> Void
-
-    var body: some View {
-        ForEach(entries) { entry in
-            if entry.isSeparator {
-                Divider()
-            } else if let children = entry.children {
-                Menu(entry.title) { RemoteMenuItems(entries: children, press: press) }
-                    .disabled(!entry.enabled)
-            } else {
-                Button {
-                    press(entry.path)
-                } label: {
-                    if entry.checked {
-                        Label(entry.title, systemImage: "checkmark")
-                    } else {
-                        Text(entry.title)
-                    }
-                }
-                .disabled(!entry.enabled)
-                .accessibilityIdentifier("menu-item-" + entry.path.map(String.init).joined(separator: "."))
-            }
-        }
-    }
-}
-
 /// Sets up the menu bar once the app has launched.
 final class ScreonAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {

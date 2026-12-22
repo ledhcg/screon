@@ -1,4 +1,5 @@
 import AppKit
+import DesignKit
 import LinkTransport
 import LocalAuthentication
 import Observation
@@ -102,6 +103,9 @@ final class ApprovalCenter {
         let panel = NSPanel(contentViewController: hosting)
         panel.title = String(localized: "Screon")
         panel.styleMask = [.titled]
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.backgroundColor = NSColor(Paint.canvas.color)
         panel.level = .floating
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
@@ -149,61 +153,58 @@ final class ApprovalCenter {
 }
 
 struct ApprovalView: View {
-    @Bindable var model: ApprovalViewModel
+    let model: ApprovalViewModel
+    @AppStorage(ThemeChoice.key) private var theme = ThemeChoice.system
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: model.request.sasCode == nil ? "ipad.and.arrow.forward" : "number.circle")
-                .font(.system(size: 34))
-                .foregroundStyle(.tint)
-                .accessibilityHidden(true)
-            title
+            DrawnIcon(model.request.sasCode == nil ? .shield : .digits, size: 30)
+                .foregroundStyle(Paint.accent.color)
+                .frame(width: 60, height: 60)
+                .background(Paint.raised.color, in: .rounded(Metrics.Radius.card))
+            title.type(.title).accessibilityAddTraits(.isHeader)
             if let code = model.request.sasCode {
-                Text(Self.grouped(code))
-                    .font(.system(size: 44, weight: .semibold, design: .monospaced))
-                    .textSelection(.disabled)
-                    .accessibilityLabel(Text(code.map(String.init).joined(separator: " ")))
-                Text("Do these digits match the device?")
-                    .font(.headline)
+                CodeDigits(code)
+                Text("Do these digits match the device?").type(.heading)
             }
-            Text("Approving lets this device see and control windows on this Mac. You will be asked to confirm with Touch ID or your password.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let remaining = max(0, Int(model.deadline.timeIntervalSince(context.date).rounded(.up)))
-                Text("Denied automatically in \(remaining) s")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
-            HStack {
-                Button("Deny", role: .cancel) { model.deny() }
+            Text("It will be able to see and control windows on this Mac.").type(.body, .inkSoft)
+            countdown
+            HStack(spacing: 10) {
+                Button("Deny") { model.deny() }
+                    .buttonStyle(ActionStyle(.quiet, isWide: true))
                     .keyboardShortcut(.cancelAction)
-                Button(LocalizedStringKey(model.request.sasCode == nil ? "Approve…" : "They Match…")) { model.approve() }
+                Button(model.request.sasCode == nil ? "Approve" : "They match") { model.approve() }
+                    .buttonStyle(ActionStyle(isWide: true))
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.phase != .asking)
             }
-            if model.phase == .authenticating {
-                ProgressView().controlSize(.small)
+            .padding(.top, 4)
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 24)
+        .padding(.top, 8)
+        .padding(.bottom, 24)
+        .frame(width: 380)
+        .background { Paint.canvas.color.ignoresSafeArea() }
+        .themed(theme)
+    }
+
+    private var countdown: some View {
+        HStack(spacing: 8) {
+            if model.phase == .authenticating { Spinner(size: 14).foregroundStyle(Paint.inkSoft.color) }
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let remaining = max(0, Int(model.deadline.timeIntervalSince(context.date).rounded(.up)))
+                Text("Denied automatically in \(remaining) s").type(.caption, .inkSoft).monospacedDigit()
             }
         }
-        .padding(24)
-        .frame(width: 380)
     }
 
-    @ViewBuilder private var title: some View {
+    private var title: Text {
         let name = model.request.deviceName
-        switch model.request.reason {
-        case .newPairing: Text("Pair “\(name)” with this Mac?").font(.title3.bold()).multilineTextAlignment(.center)
-        case .session: Text("Allow “\(name)” to connect?").font(.title3.bold()).multilineTextAlignment(.center)
+        return switch model.request.reason {
+        case .newPairing: Text("Pair “\(name)” with this Mac?")
+        case .session: Text("Allow “\(name)” to connect?")
         }
-    }
-
-    /// "123456" -> "123 456"
-    static func grouped(_ code: String) -> String {
-        guard code.count == 6 else { return code }
-        return code.prefix(3) + " " + code.suffix(3)
     }
 }

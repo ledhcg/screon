@@ -18,26 +18,51 @@ final class DesignShotsUITests: XCTestCase {
          {"name": "Remote Mac", "host": "100.101.102.103", "port": 5900, "paired": true}]
         """
         let app = XCUIApplication()
-        app.launchEnvironment = ["SCREON_STORE_NAME": "shots-\(UUID().uuidString).json", "SCREON_SEED": seed]
+        app.launchEnvironment = ["SCREON_STORE_NAME": "shots-\(UUID().uuidString).json", "SCREON_SEED": seed, "SCREON_NO_BROWSER": "1"] // no names of real computers in a picture
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         XCTAssertTrue(element(app, "computer.Mac mini").waitForExistence(timeout: 15))
         Thread.sleep(forTimeInterval: 4) // the probe of the saved addresses
         UIShots.save(app, "list")
-        XCTAssertTrue(element(app, "screen.Remote Mac").exists)
+        XCTAssertTrue(element(app, "computer.Remote Mac").exists)
 
-        app.buttons["network-settings"].tap()
-        XCTAssertTrue(element(app, "network-status").waitForExistence(timeout: 5), "the network settings did not open")
-        UIShots.save(app, "network-settings")
-        app.swipeUp() // the token field is below the fold of a lazy list
-        XCTAssertTrue(element(app, "tailscale-token").waitForExistence(timeout: 5), "no field for the Tailscale token")
-        UIShots.save(app, "network-settings-bottom")
+        app.buttons["settings"].tap()
+        XCTAssertTrue(element(app, "network-status").waitForExistence(timeout: 5), "the settings did not open")
+        UIShots.save(app, "settings")
+        app.dismissSheet()
+        app.openAddress()
+        UIShots.save(app, "add")
+        app.typeText("mac.local\n")
+        XCTAssertTrue(app.secureTextFields["login-password"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        UIShots.save(app, "login")
+        app.dismissSheet()
+        app.openActions(of: "Mac mini")
+        Thread.sleep(forTimeInterval: 1)
+        UIShots.save(app, "actions")
+        app.labelled("Delete").tap()
+        Thread.sleep(forTimeInterval: 1)
+        UIShots.save(app, "delete")
+    }
+
+    func testAnEmptyListAndTheScanner() {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["SCREON_STORE_NAME": "shots-\(UUID().uuidString).json", "SCREON_NO_BROWSER": "1"]
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.waitForList()
+        Thread.sleep(forTimeInterval: 1)
+        UIShots.save(app, "empty")
+        app.buttons["add-computer"].tap()
+        app.buttons["scan-orb"].tap()
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
+        UIShots.save(app, "scan")
     }
 
     func testTheSessionChromeWithKeysBarAndMenu() {
         let app = XCUIApplication()
         app.launchEnvironment = [
-            "RFB_HOST": "127.0.0.1", "RFB_PORT": "5959", "RFB_SIDEBAR": "hidden",
+            "RFB_HOST": "127.0.0.1", "RFB_PORT": "5959", "RFB_SIDEBAR": "hidden", "RFB_TOOLBAR_COLLAPSED": "0",
             "RFB_DEFAULTS_SUITE": "design-shots-\(UUID().uuidString)",
         ]
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -48,11 +73,13 @@ final class DesignShotsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Escape"].waitForExistence(timeout: 5), "the extra-keys bar did not open")
         UIShots.save(app, "session-keys")
         app.buttons["Options"].tap()
+        XCTAssertTrue(app.buttons["sheet-close"].waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 1)
-        UIShots.save(app, "session-options")
-        app.swipeUp() // the sheet is taller than its first stop: the rest of it, down to the Disconnect button
-        Thread.sleep(forTimeInterval: 1)
-        UIShots.save(app, "session-options-end")
+        for part in ["Control", "Picture", "Gestures", "Clipboard"] where app.labelled(part).exists {
+            app.labelled(part).tap()
+            Thread.sleep(forTimeInterval: 1)
+            UIShots.save(app, "session-options-\(part.lowercased())")
+        }
     }
 
     func testTheSessionWithTheSidebar() {
@@ -63,6 +90,8 @@ final class DesignShotsUITests: XCTestCase {
         ]
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
+        // A phone-sized window has no sidebar.
+        guard app.windows.firstMatch.frame.width >= 700 else { return }
         XCTAssertTrue(app.buttons["Command"].waitForExistence(timeout: 30))
         Thread.sleep(forTimeInterval: 3)
         UIShots.save(app, "session-sidebar")

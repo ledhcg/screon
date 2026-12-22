@@ -7,12 +7,12 @@ import RFBKit
 public enum ConnectionSecurityNotice {
     /// Shown in the login dialog, before the user sends a password.
     public static var loginFooter: String {
-        tr("Screen images, keystrokes and the clipboard are not encrypted in transit. Use only on a trusted network, or through a VPN or SSH.")
+        tr("The screen, your typing and the clipboard are not encrypted. Connect only on a network you trust.")
     }
 
     /// Shown in the login dialog instead of `loginFooter` when the computer is reached through its paired helper.
     public static var linkedLoginFooter: String {
-        tr("This connection goes through Screon on your Mac: it is encrypted, and only your paired Mac can answer it.")
+        tr("Encrypted, and only your paired Mac can answer.")
     }
 
     /// Warning shown all session, or `nil` if the authentication method needs no extra caution.

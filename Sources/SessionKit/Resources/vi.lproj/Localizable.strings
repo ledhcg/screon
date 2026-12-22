@@ -2,24 +2,23 @@
 
 /* ConnectionFailureMessage */
 "Couldn't connect: %@" = "Không kết nối được: %@";
-"Wrong username or password. Use the macOS account of that Mac, and the account must be allowed to share the screen (System Settings › General › Sharing › Screen Sharing › Allow access for)." = "Sai tên tài khoản hoặc mật khẩu. Dùng tài khoản macOS của máy đó, và tài khoản phải được phép chia sẻ màn hình (Cài đặt hệ thống › Chung › Chia sẻ › Chia sẻ màn hình › Cho phép truy cập).";
-"The password was not accepted. If this is a Mac, enter the macOS account name as well, not just the password." = "Mật khẩu không được chấp nhận. Nếu đây là máy Mac, hãy nhập cả tên tài khoản macOS, không chỉ mật khẩu.";
-"Timed out. Check the address, and that the Mac is on and not asleep." = "Hết thời gian chờ. Kiểm tra địa chỉ, và Mac đang bật, không ngủ.";
-"The server closed the connection." = "Máy chủ đã đóng kết nối.";
-"This computer signs in with a macOS username and password. Enter the username." = "Máy này đăng nhập bằng tên tài khoản và mật khẩu macOS. Hãy nhập tên tài khoản.";
-"This server does not support account sign-in, only a VNC password (weak, unencrypted). For safety the app does not switch to that automatically. If you still want to use it, leave the username empty." = "Máy chủ này không hỗ trợ đăng nhập bằng tài khoản, chỉ có mật khẩu VNC (yếu, không mã hoá). Vì an toàn, ứng dụng không tự chuyển sang cách đó. Nếu vẫn muốn dùng, hãy bỏ trống tên tài khoản.";
-"The server only allows an authentication method the app does not support." = "Máy chủ chỉ cho phép cách xác thực mà ứng dụng chưa hỗ trợ.";
-"The username or password is too long (63 bytes at most)." = "Tên tài khoản hoặc mật khẩu quá dài (tối đa 63 byte).";
-"Protocol error: %@" = "Lỗi giao thức: %@";
-"Couldn't reconnect to %@: the username or password is no longer accepted." = "Không nối lại được %@: tên tài khoản hoặc mật khẩu không còn được chấp nhận.";
-"Couldn't reconnect to %@: the server is not compatible. (%@)" = "Không nối lại được %1$@: máy chủ không tương thích. (%2$@)";
-"Lost connection to %@ and couldn't reconnect after %lld attempts. Check that the Mac is on, awake and on the same network. (%@)" = "Mất kết nối với %1$@ và không nối lại được sau %2$lld lần thử. Kiểm tra Mac còn bật, không ngủ và cùng mạng. (%3$@)";
-"This device has no network route to that address. Check that Wi-Fi is on and on the same network as the Mac, and that Settings › Screon › Local Network is on. (code %@)" = "Thiết bị chưa có đường mạng tới địa chỉ này. Kiểm tra: Wi-Fi đang bật và cùng mạng với Mac; Cài đặt › Screon › Mạng cục bộ đang bật. (mã %@)";
-"The Mac refused the connection. Turn on Screen Sharing: System Settings › General › Sharing. (code %@)" = "Mac từ chối kết nối. Bật Chia sẻ màn hình: Cài đặt hệ thống › Chung › Chia sẻ. (mã %@)";
-"The Mac did not answer. Check the address, and that the Mac is on and not asleep. (code %@)" = "Mac không trả lời. Kiểm tra địa chỉ, và Mac đang bật, không ngủ. (mã %@)";
+"Wrong account name or password. The account must be allowed to share the screen of this Mac." = "Sai tên tài khoản hoặc mật khẩu. Tài khoản phải được phép chia sẻ màn hình máy Mac này.";
+"Wrong password. For a Mac, enter the account name too." = "Sai mật khẩu. Với máy Mac, hãy nhập cả tên tài khoản.";
+"The Mac closed the connection. Try again." = "Máy Mac đã đóng kết nối. Hãy thử lại.";
+"Enter the name of an account on this Mac." = "Nhập tên một tài khoản trên máy Mac này.";
+"This computer has no secure sign-in. To connect anyway, leave the account name empty." = "Máy này không có đăng nhập an toàn. Nếu vẫn muốn kết nối, hãy để trống tên tài khoản.";
+"This computer asks for a sign-in that Screon does not support." = "Máy này yêu cầu kiểu đăng nhập mà Screon chưa hỗ trợ.";
+"The account name or password is too long." = "Tên tài khoản hoặc mật khẩu quá dài.";
+"This computer sent something Screon could not use." = "Máy này gửi dữ liệu mà Screon không đọc được.";
+"Couldn't reconnect to %@. The account name or password is no longer accepted." = "Không kết nối lại được với %@. Tên tài khoản hoặc mật khẩu không còn được chấp nhận.";
+"Couldn't reconnect to %@. %@" = "Không kết nối lại được với %@. %@";
+"Lost the connection to %@. %@" = "Mất kết nối với %@. %@";
+"Couldn't reach this Mac. Use the same Wi-Fi network, and allow Local Network for Screon in Settings." = "Không tới được máy Mac này. Hãy dùng cùng mạng Wi-Fi và cho phép Screon dùng Mạng nội bộ trong Cài đặt.";
+"The Mac refused the connection. Turn on Screen Sharing in its System Settings, General, Sharing." = "Máy Mac từ chối kết nối. Bật Chia sẻ màn hình trong Cài đặt hệ thống, Cài đặt chung, Chia sẻ.";
+"The Mac did not answer. Check the address, and that the Mac is awake." = "Máy Mac không trả lời. Kiểm tra địa chỉ và xem máy có đang ngủ không.";
 
 /* ConnectionSecurityNotice */
-"Screen images, keystrokes and the clipboard are not encrypted in transit. Use only on a trusted network, or through a VPN or SSH." = "Hình ảnh, phím gõ và clipboard không được mã hoá khi truyền. Chỉ dùng trong mạng tin cậy, hoặc đi qua VPN hay SSH.";
+"The screen, your typing and the clipboard are not encrypted. Connect only on a network you trust." = "Màn hình, phím gõ và clipboard không được mã hoá. Chỉ kết nối trong mạng bạn tin cậy.";
 "Signed in with a VNC password (weak). Use only on a trusted network." = "Đăng nhập bằng mật khẩu VNC (yếu). Chỉ dùng trên mạng tin cậy.";
 "This computer does not require a login. Anyone on the network can view it." = "Máy này không yêu cầu đăng nhập. Bất kỳ ai trong mạng đều xem được.";
 
@@ -38,7 +37,7 @@
 "Copied sensitive content from the Mac (this device only, cleared after %lld seconds)." = "Đã chép nội dung nhạy cảm từ Mac (chỉ trên máy này, tự xóa sau %lld giây).";
 "The Mac clipboard is too large (%@ MB) and was skipped." = "Clipboard của Mac quá lớn (%@ MB) nên đã bỏ qua.";
 "Copied %lld characters from the Mac." = "Đã chép %lld ký tự từ Mac.";
-"This connection goes through Screon on your Mac: it is encrypted, and only your paired Mac can answer it." = "Kết nối này đi qua Screon trên máy Mac của bạn: đã được mã hoá, và chỉ máy Mac đã ghép đôi mới trả lời được.";
+"Encrypted, and only your paired Mac can answer." = "Đã mã hoá, chỉ máy Mac đã ghép đôi mới trả lời được.";
 
 /* NetworkPrecheck */
 "This device is offline. Turn on Wi-Fi or mobile data, then try again." = "Thiết bị này đang ngoại tuyến. Hãy bật Wi-Fi hoặc dữ liệu di động rồi thử lại.";

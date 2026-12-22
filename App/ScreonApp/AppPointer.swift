@@ -53,22 +53,3 @@ final class AppPointer: NSObject, UIPointerInteractionDelegate {
         return UIPointerStyle(shape: .path(UIBezierPath(cgPath: path)))
     }
 }
-
-/// The pointer picker, for the computer list's toolbar (iPad only).
-struct AppPointerMenu: View {
-    @State private var style = AppPointer.shared.style
-
-    var body: some View {
-        Menu {
-            Picker("Pointer", selection: $style) {
-                ForEach(CursorStyle.allCases, id: \.self) { style in
-                    Label { Text(style == .mac ? "iPad pointer" : style.title) } icon: { style == .mac ? Image(systemName: "circle.fill") : style.menuIcon }.tag(style)
-                }
-            }
-            .pickerStyle(.inline)
-        } label: {
-            Label("Pointer", systemImage: "cursorarrow")
-        }
-        .onChange(of: style) { _, style in AppPointer.shared.style = style }
-    }
-}

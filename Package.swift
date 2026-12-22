@@ -15,6 +15,7 @@ let package = Package(
         .library(name: "Localization", targets: ["Localization"]),
         .library(name: "OpticalLink", targets: ["OpticalLink"]),
         .library(name: "HaloDisplay", targets: ["HaloDisplay"]),
+        .library(name: "DesignKit", targets: ["DesignKit"]),
         .library(name: "PairingKit", targets: ["PairingKit"]),
         .library(name: "LinkKit", targets: ["LinkKit"]),
         .library(name: "LinkProtocol", targets: ["LinkProtocol"]),
@@ -59,6 +60,8 @@ let package = Package(
         ),
         // Metal renderer, SwiftUI view and camera scanner for halo codes. Shared by the iOS app and the Mac helper.
         .target(name: "HaloDisplay", dependencies: ["OpticalLink"]),
+        // Screon's own look: colours, type, motion, icons and controls. SwiftUI only, shared by both apps. Knows nothing of the orb.
+        .target(name: "DesignKit"),
         // Device pairing: handshakes and the encrypted record channel. CryptoKit only, no I/O.
         .target(name: "PairingKit", dependencies: ["RFBCrypto"]),
         // Pairing over the local network: listener, client, encrypted byte stream, trust store, relay.
@@ -91,6 +94,7 @@ let package = Package(
         .testTarget(name: "RFBCryptoTests", dependencies: ["RFBCrypto"]),
         .testTarget(name: "OpticalLinkTests", dependencies: ["OpticalLink"]),
         .testTarget(name: "HaloDisplayTests", dependencies: ["HaloDisplay", "OpticalLink"]),
+        .testTarget(name: "DesignKitTests", dependencies: ["DesignKit"]),
         .testTarget(name: "PairingKitTests", dependencies: ["PairingKit", "RFBCrypto"]),
         .testTarget(name: "LinkKitTests", dependencies: ["LinkKit", "PairingKit", "OpticalLink", "RFBKit"]),
         .testTarget(name: "RFBKitTests", dependencies: ["RFBKit", "RFBCrypto"]),

@@ -17,13 +17,13 @@ struct LocalizationTests {
     @Test func vietnameseTableTranslatesRealMessages() {
         // Looks the Vietnamese table up explicitly: no shared state, so it cannot race with suites that force English.
         func vi(_ key: String) -> String { Localization.string(key, bundle: localizationBundle, language: "vi") }
-        #expect(vi("The server closed the connection.") == "Máy chủ đã đóng kết nối.")
+        #expect(vi("The Mac closed the connection. Try again.") == "Máy Mac đã đóng kết nối. Hãy thử lại.")
         #expect(vi("Signed in with a VNC password (weak). Use only on a trusted network.") == "Đăng nhập bằng mật khẩu VNC (yếu). Chỉ dùng trên mạng tin cậy.")
         #expect(vi("A string that has no translation") == "A string that has no translation", "a missing key falls back to the English key")
     }
 
     @Test func englishIsTheSourceLanguage() {
-        #expect(ConnectionFailureMessage.text(for: RFBError.connectionClosed, hasUsername: true) == "The server closed the connection.")
+        #expect(ConnectionFailureMessage.text(for: RFBError.connectionClosed, hasUsername: true) == "The Mac closed the connection. Try again.")
     }
 
     @Test(arguments: ["SessionKit", "ConnectionKit"])

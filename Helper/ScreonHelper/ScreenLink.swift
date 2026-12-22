@@ -69,7 +69,6 @@ final class ScreenLink {
     @ObservationIgnored private var host: LinkHost?
     private(set) var isStarting = false
     @ObservationIgnored private var trust: FileTrustStore?
-    @ObservationIgnored private var palette: OrbPalette?
     @ObservationIgnored private var arrival: Arrival?
     @ObservationIgnored private var arrivalDeadline: Task<Void, Never>?
     /// Live sessions by device, so removing a device also ends what it has open.
@@ -97,7 +96,6 @@ final class ScreenLink {
             let host = LinkHost(configuration: LinkHost.Configuration(
                 identity: identity, name: Self.computerName, role: .mac, trust: trust, advertiseStableName: true
             ))
-            await host.setPalette(palette)
             self.trust = trust
             self.host = host
             try await host.start()
@@ -137,14 +135,6 @@ final class ScreenLink {
         } catch {
             pairing = .unavailable
         }
-    }
-
-    /// Colours of the orb; nil changes them with every code.
-    func setPalette(_ palette: OrbPalette?) async {
-        guard palette != self.palette else { return }
-        self.palette = palette
-        await host?.setPalette(palette)
-        await refreshCode()
     }
 
     /// A new code, at once. The old one stops working.

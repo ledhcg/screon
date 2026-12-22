@@ -1,11 +1,15 @@
 import AppKit
+import DesignKit
 import HaloDisplay
+import OpticalLink
 import SwiftUI
 
-/// The pairing window: an orb on near-black, one sentence, and what happens next. The same window compares six digits for a device
+/// The pairing window: an orb on near-black, one sentence, and what can be done. The same window compares six digits for a device
 /// without a usable camera.
 struct PairingView: View {
     let model: HelperModel
+    /// The colours of the orb before the first code, which brings its own: new ones each time the window opens.
+    @State private var resting = OrbPalette.allCases.randomElement() ?? .glacierGold
 
     private var link: ScreenLink { model.link }
 
@@ -14,8 +18,8 @@ struct PairingView: View {
             if model.digits == .off { orb } else { DigitPairingView(model: model) }
         }
         .frame(width: 460, height: 684)
-        .foregroundStyle(.white)
-        .background(Style.night.ignoresSafeArea())
+        .background { Paint.night.color.ignoresSafeArea() }
+        .alwaysDark()
         .preferredColorScheme(.dark)
         .onChange(of: link.pairing) { _, now in
             switch now {
@@ -44,23 +48,16 @@ struct PairingView: View {
     // MARK: Orb
 
     @ViewBuilder private var orb: some View {
-        HaloView(message: link.orb, phase: phase, transmitting: link.isTransmitting, resting: model.orbPalette ?? .glacierGold)
+        HaloView(message: link.orb, phase: phase, transmitting: link.isTransmitting, resting: resting)
             .frame(width: 440, height: 440)
-            .background {
-                RadialGradient(colors: [Style.mint.opacity(isPaired ? 0.16 : 0), .clear], center: .center, startRadius: 0, endRadius: 215)
-                    .animation(.easeOut(duration: 1.2), value: isPaired)
-            }
             .opacity(isUnavailable ? 0.25 : 1)
             // The globe fills three quarters of its view; the rest is room for the burst and may lie under the words.
             .padding(.top, 2)
             .padding(.bottom, -12)
 
         VStack(spacing: 8) {
-            Text(title)
-                .font(.system(size: 22, weight: .semibold, design: .rounded))
-            Text(subtitle)
-                .font(.system(size: 13.5))
-                .foregroundStyle(.white.opacity(0.7))
+            Text(title).type(.title).accessibilityAddTraits(.isHeader)
+            if let advice { Text(advice).type(.body, .inkSoft) }
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
@@ -68,15 +65,14 @@ struct PairingView: View {
         .frame(minHeight: 74, alignment: .top)
         // The old words leave before the new ones arrive: two sentences on top of each other cannot be read.
         .id(stageID)
-        .transition(.asymmetric(
-            insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.12)), removal: .opacity.animation(.easeIn(duration: 0.1))))
-        .animation(.default, value: link.pairing)
+        .transition(.asymmetric(insertion: .opacity.animation(Motion.fade.delay(0.12)), removal: .opacity.animation(Motion.fade)))
+        .animation(Motion.fade, value: link.pairing)
 
-        colours
+        newCode
             .opacity(isWaiting ? 1 : 0)
             .allowsHitTesting(isWaiting)
             .accessibilityHidden(!isWaiting)
-            .animation(.easeOut(duration: 0.2), value: isWaiting)
+            .animation(Motion.fade, value: isWaiting)
         Spacer(minLength: 8)
         if link.screenSharing == .off, !isPaired { screenSharingNotice }
         footer
@@ -84,22 +80,13 @@ struct PairingView: View {
 
     private var isWaiting: Bool { stageID == 0 }
 
-    private var colours: some View {
-        HStack(spacing: 6) {
-            OrbPalettePicker(selection: Binding(get: { model.orbPalette }, set: { model.orbPalette = $0 })) { $0.title }
-            Button { Task { await link.refreshCode() } } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+    private var newCode: some View {
+        Button { Task { await link.refreshCode() } } label: { IconView(.refresh, size: 17) }
+            .buttonStyle(RoundStyle(size: 36))
             .keyboardShortcut("r")
             .help("New code")
             .accessibilityLabel("New code")
-        }
-        .padding(.top, 10)
+            .padding(.top, 6)
     }
 
     /// Changes with the words, not with every new code.
@@ -136,36 +123,23 @@ struct PairingView: View {
         case .approving(let name): name.isEmpty ? "Approve this device" : "Approve \(name)"
         case .declined: "Nothing was paired"
         case .unavailable: "Pairing could not start"
-        default: "Point your iPhone or iPad at the orb"
+        default: "Scan the orb with Screon on your iPhone or iPad"
         }
     }
 
-    private var subtitle: LocalizedStringKey {
+    /// What went wrong and what to do about it.
+    private var advice: LocalizedStringKey? {
         switch link.pairing {
-        case .paired: "Everything it sends travels encrypted. Screen Sharing will still ask for your Mac account password."
-        case .engaged: "Keep the device nearby for a moment."
-        case .approving: "It wants to open this Mac's apps. Answer the question on this screen."
         case .declined: "The request was refused or ran out of time."
         case .unavailable: "Check that Screon may use the local network, then try again."
-        default: "In Screon on your device, tap Scan an Orb and fit the orb into the circle."
+        default: nil
         }
     }
 
     private var screenSharingNotice: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Screen Sharing is off, so there is no screen to show yet.")
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Open Sharing Settings") { model.openSettings(.sharing) }
-                    .buttonStyle(.link)
-            }
-            .font(.system(size: 12.5))
-            Spacer(minLength: 0)
+        Banner(Text("Screen Sharing is off."), icon: .alert, paint: .warning) {
+            Button("Turn on") { model.openSettings(.sharing) }.buttonStyle(ActionStyle(.quiet))
         }
-        .padding(12)
-        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .padding(.horizontal, 28)
         .padding(.bottom, 14)
     }
 
@@ -174,29 +148,29 @@ struct PairingView: View {
             switch link.pairing {
             case .paired:
                 if link.lastPaired != nil {
-                    Button("Undo") { model.undoLastPairing() }.buttonStyle(QuietButtonStyle())
+                    Button("Undo") { model.undoLastPairing() }.buttonStyle(ActionStyle(.quiet))
                 }
                 Spacer()
-                Button("Pair Another") { model.beginPairing() }.buttonStyle(QuietButtonStyle())
+                Button("Pair another") { model.beginPairing() }.buttonStyle(ActionStyle(.quiet))
                 Button("Done") { model.windows.close(id: WindowID.pairing) }
-                    .buttonStyle(QuietButtonStyle(prominent: true))
+                    .buttonStyle(ActionStyle())
                     .keyboardShortcut(.defaultAction)
             case .declined, .unavailable:
                 Spacer()
                 Button("Close") { model.windows.close(id: WindowID.pairing) }
-                    .buttonStyle(QuietButtonStyle())
+                    .buttonStyle(ActionStyle(.quiet))
                     .keyboardShortcut(.cancelAction)
-                Button("Try Again") { model.beginPairing() }
-                    .buttonStyle(QuietButtonStyle(prominent: true))
+                Button("Try again") { model.beginPairing() }
+                    .buttonStyle(ActionStyle())
                     .keyboardShortcut(.defaultAction)
             default:
                 Button("No camera?") { model.beginDigitPairing() }
-                    .buttonStyle(QuietButtonStyle())
+                    .buttonStyle(ActionStyle(.quiet))
                     .disabled(!model.status.isRunning)
-                    .help(model.status.isRunning ? "Compare six digits instead of scanning" : "App Mode has to be running for this.")
+                    .help(model.status.isRunning ? "" : "App Mode has to be running for this.")
                 Spacer()
                 Button("Cancel") { model.windows.close(id: WindowID.pairing) }
-                    .buttonStyle(QuietButtonStyle())
+                    .buttonStyle(ActionStyle(.quiet))
                     .keyboardShortcut(.cancelAction)
             }
         }
@@ -216,33 +190,30 @@ private struct DigitPairingView: View {
             Spacer()
             switch model.digits {
             case .waiting(let expiry):
-                icon("number", Style.cyan)
-                heading("Pair without a camera", "On your iPhone or iPad, choose Set up App Mode, then Pair without the camera, and enter this address. Both screens then show six digits to compare.")
+                EmptyState("Pair without a camera", icon: .digits, message: Text("Enter this address in Screon on your iPhone or iPad.")) { EmptyView() }
                 address
                 Countdown(expiry: expiry)
             case .paired(let name):
-                icon("checkmark", Style.mint)
-                heading("Paired with \(name)", "App Mode is ready on this device.")
+                EmptyState("Paired with \(name)", icon: .check) { EmptyView() }
             case .expired, .off:
-                icon("clock.badge.exclamationmark", .orange)
-                heading("Time ran out", "Start again when the device is at hand.")
+                EmptyState("Time ran out", icon: .clock) { EmptyView() }
             }
             Spacer()
             HStack(spacing: 10) {
                 if case .paired = model.digits {
                     Spacer()
                     Button("Done") { model.windows.close(id: WindowID.pairing) }
-                        .buttonStyle(QuietButtonStyle(prominent: true))
+                        .buttonStyle(ActionStyle())
                         .keyboardShortcut(.defaultAction)
                 } else {
-                    Button("Use the Orb") { model.beginPairing() }.buttonStyle(QuietButtonStyle())
+                    Button("Use the orb") { model.beginPairing() }.buttonStyle(ActionStyle(.quiet))
                     Spacer()
                     Button("Cancel") { model.windows.close(id: WindowID.pairing) }
-                        .buttonStyle(QuietButtonStyle())
+                        .buttonStyle(ActionStyle(.quiet))
                         .keyboardShortcut(.cancelAction)
                     if model.digits == .expired {
-                        Button("Try Again") { model.beginDigitPairing() }
-                            .buttonStyle(QuietButtonStyle(prominent: true))
+                        Button("Try again") { model.beginDigitPairing() }
+                            .buttonStyle(ActionStyle())
                             .keyboardShortcut(.defaultAction)
                     }
                 }
@@ -252,51 +223,23 @@ private struct DigitPairingView: View {
         .padding(.bottom, 24)
     }
 
-    private func icon(_ name: String, _ color: Color) -> some View {
-        Image(systemName: name)
-            .font(.system(size: 40, weight: .medium))
-            .foregroundStyle(color)
-            .frame(width: 96, height: 96)
-            .background(color.opacity(0.12), in: Circle())
-            .accessibilityHidden(true)
-    }
-
-    private func heading(_ title: LocalizedStringKey, _ detail: LocalizedStringKey) -> some View {
-        VStack(spacing: 8) {
-            Text(title).font(.system(size: 22, weight: .semibold, design: .rounded))
-            Text(detail).font(.system(size: 13.5)).foregroundStyle(.white.opacity(0.65))
-        }
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
     @ViewBuilder private var address: some View {
         if let address = model.pairingAddress {
-            VStack(spacing: 0) {
+            Panel {
                 ForEach(address.hosts, id: \.self) { host in
-                    line(HostHints.isCarrierGradeNAT(host) ? "Address (VPN)" : "Address", host)
-                    Divider().overlay(.white.opacity(0.1))
+                    line(HostHints.isCarrierGradeNAT(host) ? "VPN address" : host.hasSuffix(".local") ? "Name" : "Address", host)
                 }
                 line("Port", String(address.port))
             }
-            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("pairing-address")
         } else {
-            Label("This Mac has no network address yet. Connect it to a network.", systemImage: "wifi.slash")
-                .font(.system(size: 13))
-                .foregroundStyle(.orange)
+            Banner(Text("This Mac has no network address yet. Connect it to a network."), icon: .offline, paint: .warning)
         }
     }
 
     private func line(_ label: LocalizedStringKey, _ value: String) -> some View {
-        HStack {
-            Text(label).foregroundStyle(.white.opacity(0.6))
-            Spacer()
-            Text(value).monospaced().textSelection(.enabled)
-        }
-        .font(.system(size: 13))
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        Row(label) { Text(verbatim: value).type(.mono).lineLimit(1).truncationMode(.middle).textSelection(.enabled) }
     }
 }
 
@@ -307,7 +250,7 @@ private struct Countdown: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let remaining = max(0, Int(expiry.timeIntervalSince(context.date).rounded(.up)))
             Text("Expires in \(remaining / 60):\(String(format: "%02d", remaining % 60))")
-                .font(.callout).monospacedDigit().foregroundStyle(.white.opacity(0.5))
+                .type(.caption, .inkSoft).monospacedDigit()
         }
     }
 }
