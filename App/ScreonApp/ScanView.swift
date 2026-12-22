@@ -102,7 +102,7 @@ struct ScanView: View {
                         .transition(reduceMotion ? .opacity : .scale(scale: 1.12).combined(with: .opacity))
                 }
 
-                ProgressRing(collected: collected, needed: HaloReceiver.needed, finished: isFinished, failed: isFailed)
+                ProgressRing(collected: collected, needed: HaloScanner.needed, finished: isFinished, failed: isFailed)
                     .frame(width: diameter + 26, height: diameter + 26)
                     .position(centre)
                     // The particles draw their own ring on success.
@@ -175,7 +175,7 @@ struct ScanView: View {
     private var collected: Int {
         switch stage {
         case .reading(let count): count
-        case .connecting, .approving, .done: HaloReceiver.needed
+        case .connecting, .approving, .done: HaloScanner.needed
         default: 0
         }
     }

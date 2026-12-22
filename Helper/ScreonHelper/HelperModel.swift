@@ -6,6 +6,7 @@ import HelperCore
 import LinkProtocol
 import LinkTransport
 import Observation
+import OpticalLink
 import os
 import ServiceManagement
 import SwiftUI
@@ -78,6 +79,8 @@ enum SettingsKey {
     static let checkUpdatesAutomatically = "checkUpdatesAutomatically"
     static let onboardingDone = "onboardingDone"
     static let lastUpdateCheck = "lastUpdateCheck"
+    /// Raw value of an `OrbPalette`; absent: a new colour with every code.
+    static let orbPalette = "orbPalette"
     /// App Mode key hash (hex) → tunnel fingerprint (hex) of the same physical device. Display only: it decides nothing about trust.
     static let sameDevice = "sameDevice"
 }
@@ -122,6 +125,14 @@ final class HelperModel {
         didSet { UserDefaults.standard.set(checkUpdatesAutomatically, forKey: SettingsKey.checkUpdatesAutomatically) }
     }
 
+    /// Colours of the orb; nil gives every code new ones.
+    var orbPalette: OrbPalette? {
+        didSet {
+            UserDefaults.standard.set(orbPalette?.rawValue, forKey: SettingsKey.orbPalette)
+            Task { await link.setPalette(orbPalette) }
+        }
+    }
+
     // MARK: Collaborators
 
     let windows = WindowPresenter()
@@ -154,6 +165,7 @@ final class HelperModel {
         useVirtualStage = defaults.bool(forKey: SettingsKey.useVirtualStage)
         audioEnabled = defaults.bool(forKey: SettingsKey.audioEnabled)
         checkUpdatesAutomatically = defaults.bool(forKey: SettingsKey.checkUpdatesAutomatically)
+        orbPalette = (defaults.object(forKey: SettingsKey.orbPalette) as? Int).flatMap(OrbPalette.init(rawValue:))
     }
 
     // MARK: Lifecycle
@@ -169,6 +181,7 @@ final class HelperModel {
         }
         if !UserDefaults.standard.bool(forKey: SettingsKey.onboardingDone) { showOnboarding() }
         // The two services are independent: Screen Sharing must work even if App Mode cannot start, and the other way round.
+        await link.setPalette(orbPalette)
         async let tunnel: Void = link.start()
         await startService()
         await tunnel
@@ -676,4 +689,19 @@ enum MainSection: Hashable, CaseIterable { case overview, devices, permissions, 
 
 extension Data {
     var hex: String { map { String(format: "%02x", $0) }.joined() }
+}
+
+extension Optional where Wrapped == OrbPalette {
+    /// Name of a colour choice, for people.
+    var title: String {
+        switch self {
+        case nil: String(localized: "New colour with every code")
+        case .glacierGold?: String(localized: "Glacier Gold")
+        case .aurora?: String(localized: "Aurora")
+        case .ember?: String(localized: "Ember")
+        case .moonstone?: String(localized: "Moonstone")
+        case .nebula?: String(localized: "Nebula")
+        case .jade?: String(localized: "Jade")
+        }
+    }
 }

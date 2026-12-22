@@ -84,7 +84,7 @@ func scan(
 ) -> (message: PairingMessage?, frames: Int, everLocked: Bool) {
     let transmitter = HaloTransmitter(message: message)
     let field = HaloParticleField(seed: message.styleSeed)
-    let sphere = orb ? SphereParticleField(seed: message.styleSeed) : nil
+    let sphere = orb ? LegacyOrbField(seed: message.styleSeed) : nil
     var sprites = [HaloSprite](repeating: HaloSprite(), count: sphere?.spriteCount ?? field.spriteCount)
     var levels = HaloLevels()
     var scanner = HaloScanner()

@@ -14,7 +14,7 @@ Sources/RemoteDisplay  viewport geometry, Metal renderer, ScreonView (UIKit)
 Sources/InputKit       keyboard/touch/pencil → RFB events. Pure logic, no UIKit
 Sources/SessionKit     reconnect policy, clipboard bridge, stream quality, user-facing messages. Pure logic
 Sources/ConnectionKit  saved computers (JSON), Bonjour browser, form validation, network source (LAN/Tailscale), reachability probes
-Sources/OpticalLink    halo code (the animated optical pairing code): framing, Reed-Solomon, fountain, detector, scanner. Pure logic
+Sources/OpticalLink    orb code hidden in a star globe: spread-spectrum layout, convolutional + fountain code, scanner; reads the older halo code too
 Sources/PairingKit     pairing handshakes and encrypted record channel. CryptoKit, sans-IO
 Sources/LinkKit        Bonjour host/client, SecureByteStream (a ByteStream), trust store, relay, device identity
 Sources/HaloDisplay    Metal halo renderer, SwiftUI view, camera scanner

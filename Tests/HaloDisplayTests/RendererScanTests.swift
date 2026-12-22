@@ -26,7 +26,7 @@ struct RendererScanTests {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let renderer = try HaloRenderer(device: device)
         renderer.show(message)
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: size, height: size, mipmapped: false)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm_srgb, width: size, height: size, mipmapped: false)
         descriptor.usage = [.renderTarget, .shaderRead]
         descriptor.storageMode = .shared
         let texture = try #require(device.makeTexture(descriptor: descriptor))

@@ -13,7 +13,7 @@ struct PairingView: View {
         VStack(spacing: 0) {
             if model.digits == .off { orb } else { DigitPairingView(model: model) }
         }
-        .frame(width: 460, height: 640)
+        .frame(width: 460, height: 684)
         .foregroundStyle(.white)
         .background(Style.night.ignoresSafeArea())
         .preferredColorScheme(.dark)
@@ -44,14 +44,16 @@ struct PairingView: View {
     // MARK: Orb
 
     @ViewBuilder private var orb: some View {
-        HaloView(message: link.orb, phase: phase, transmitting: link.isTransmitting)
-            .frame(width: 380, height: 380)
+        HaloView(message: link.orb, phase: phase, transmitting: link.isTransmitting, resting: model.orbPalette ?? .glacierGold)
+            .frame(width: 440, height: 440)
             .background {
-                RadialGradient(colors: [Style.mint.opacity(isPaired ? 0.16 : 0), .clear], center: .center, startRadius: 0, endRadius: 220)
+                RadialGradient(colors: [Style.mint.opacity(isPaired ? 0.16 : 0), .clear], center: .center, startRadius: 0, endRadius: 215)
                     .animation(.easeOut(duration: 1.2), value: isPaired)
             }
             .opacity(isUnavailable ? 0.25 : 1)
-            .padding(.top, 26)
+            // The globe fills three quarters of its view; the rest is room for the burst and may lie under the words.
+            .padding(.top, 2)
+            .padding(.bottom, -12)
 
         VStack(spacing: 8) {
             Text(title)
@@ -70,9 +72,34 @@ struct PairingView: View {
             insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.12)), removal: .opacity.animation(.easeIn(duration: 0.1))))
         .animation(.default, value: link.pairing)
 
-        Spacer(minLength: 12)
+        colours
+            .opacity(isWaiting ? 1 : 0)
+            .allowsHitTesting(isWaiting)
+            .accessibilityHidden(!isWaiting)
+            .animation(.easeOut(duration: 0.2), value: isWaiting)
+        Spacer(minLength: 8)
         if link.screenSharing == .off, !isPaired { screenSharingNotice }
         footer
+    }
+
+    private var isWaiting: Bool { stageID == 0 }
+
+    private var colours: some View {
+        HStack(spacing: 6) {
+            OrbPalettePicker(selection: Binding(get: { model.orbPalette }, set: { model.orbPalette = $0 })) { $0.title }
+            Button { Task { await link.refreshCode() } } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut("r")
+            .help("New code")
+            .accessibilityLabel("New code")
+        }
+        .padding(.top, 10)
     }
 
     /// Changes with the words, not with every new code.

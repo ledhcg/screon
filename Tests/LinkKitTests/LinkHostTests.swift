@@ -70,6 +70,32 @@ struct LinkHostTests {
         await stream.close()
     }
 
+    @Test func codesWearTheChosenColoursOrNewOnesEachTime() async throws {
+        var test = try await TestHost()
+        defer { Task { [host = test.host] in await host.stop() } }
+        await test.host.setPalette(.nebula)
+        let first = try await test.beginPairing()
+        #expect(first.palette == .nebula)
+        await test.host.setPalette(.jade)
+        await test.host.refreshCode()
+        let second = try await test.nextCode()
+        #expect(second.palette == .jade && second.secret != first.secret)
+        await test.host.setPalette(nil)
+        var last = second.palette
+        for _ in 0..<12 {
+            await test.host.refreshCode()
+            let code = try await test.nextCode()
+            #expect(code.palette != last, "a refreshed code must look new")
+            last = code.palette
+        }
+    }
+
+    @Test func refreshingWithoutACodeOnShowDoesNothing() async throws {
+        let test = try await TestHost()
+        await test.host.refreshCode()
+        await test.host.stop()
+    }
+
     @Test func aWrongSecretFailsOnBothSidesAndStoresNothing() async throws {
         var test = try await TestHost()
         defer { Task { [host = test.host] in await host.stop() } }

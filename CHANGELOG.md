@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **The orb is just a globe now.** Its code can no longer be seen: no rings, no clusters, no gold markers, no dark gaps. It is an airy globe
+  of fine dust with ridges that drift and breathe, and the code is a slight trade of red for green at equal brightness
+  (`docs/pairing.md`). In simulated scans it is read in about 1.2 s.
+- **Six colours for the orb**: Glacier Gold, Aurora, Ember, Moonstone, Nebula, Jade. By default every new code wears another one, with a
+  soft change of colour; or choose one under the orb or in Settings. A button (⌘R on the Mac) makes a new code at once.
+- The ring and the check mark of a finished pairing are made of loose, living grains instead of solid lines. The orb is drawn larger and
+  with crisper stars, at the full resolution of the screen.
+- New orbs need the new scanner: update Screon on the iPhone or iPad and on the Mac together. The new scanner still reads old orbs.
 - **One Mac app: Screon.** Screon Helper (App Mode) and Screon Link (encrypted Screen Sharing) are now one app, version 0.4.0, with a window
   (Overview, Devices, Permissions, Settings) and a compact menu bar panel. It keeps the helper's bundle identifier, so permissions
   already granted and App Mode pairings stay. Devices paired with Screon Link have to scan an orb once more.

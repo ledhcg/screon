@@ -53,7 +53,10 @@ let package = Package(
             resources: [.process("Resources")]
         ),
         // Halo codes: the animated optical code a device shows to pair with another. Pure logic, no UI.
-        .target(name: "OpticalLink"),
+        .target(
+            name: "OpticalLink",
+            swiftSettings: [.unsafeFlags(["-O"], .when(configuration: .debug))] // runs on every camera picture and every drawn frame
+        ),
         // Metal renderer, SwiftUI view and camera scanner for halo codes. Shared by the iOS app and the Mac helper.
         .target(name: "HaloDisplay", dependencies: ["OpticalLink"]),
         // Device pairing: handshakes and the encrypted record channel. CryptoKit only, no I/O.

@@ -5,7 +5,7 @@ import OpticalLink
 
 /// Draws a halo code on the GPU: a few thousand soft, additive dots.
 ///
-/// All motion and all data come from `OpticalLink` (`SphereParticleField`, `HaloTransmitter`), so there is one definition of what a
+/// All motion and all data come from `OpticalLink` (`SphereParticleField`, `VeilTransmitter`), so there is one definition of what a
 /// halo looks like and the scanner's tests exercise exactly that. Each frame writes the sprites straight into a shared GPU buffer
 /// and issues one instanced draw; nothing is allocated per frame.
 ///
@@ -32,16 +32,23 @@ public final class HaloRenderer {
     private let available = (0..<3).map { _ in DispatchSemaphore(value: 1) }
     private var nextBuffer = 0
     private var field: SphereParticleField
-    private var fieldSeed: UInt32 = 0
-    private var transmitter: HaloTransmitter?
-    private var levels = HaloLevels()
-    private let restingLevels = HaloLevels()
+    /// Seconds a change of colours takes. The stars stay where they are; only their colour travels.
+    static let recolouring = 2.4
+    private var palette: OrbPalette?
+    private var colors = OrbPalette.glacierGold.colors
+    private var colorsBefore = OrbPalette.glacierGold.colors
+    private var recolouredAt: Double?
+    private var transmitter: VeilTransmitter?
+    private var signal = VeilSignal()
+    /// Symbol time at which the message on show first appeared.
+    private var shownSince: Double?
 
     /// The message on show, if any. Without one the halo idles: same particles, no data.
     public var message: PairingMessage? { transmitter?.message }
 
-    /// A dot is a Gaussian whose standard deviation is the sprite radius, plus a faint wide glow. The quad reaches 3.2 radii.
-    /// Colours are written as-is to a non-sRGB target, so the screen shows exactly the values the scanner was designed around.
+    /// A dot is a Gaussian whose standard deviation is the sprite radius and nothing around it, so stars stay crisp.
+    /// The quad reaches 3.2 radii.
+    /// Colours are linear light on an sRGB target: overlapping stars then add up as light does, which the hidden signal counts on.
     private static let shaderSource = """
     #include <metal_stdlib>
     using namespace metal;
@@ -83,16 +90,15 @@ public final class HaloRenderer {
 
     fragment float4 haloFragment(VertexOut in [[stage_in]]) {
         float d2 = dot(in.local, in.local);
-        float core = exp(-d2 * 5.12);
-        float glow = (0.035 + 0.12 * smoothstep(0.45, 1.4, max(in.color.g, in.color.r))) * exp(-d2 * 1.6) * saturate(1.0 - d2);
-        float light = core + glow;
+        float light = exp(-d2 * 5.12);
         float3 color = in.color * light;
         // Cover what is behind only as far as the dot shines: a dot that has gone dark must not leave a black speck on a lit background.
-        return float4(color, max3(color.r, color.g, color.b));
+        // Colour is linear light and the target encodes it; coverage is not encoded, so do it here.
+        return float4(color, pow(saturate(max3(color.r, color.g, color.b)), 1.0 / 2.2));
     }
     """
 
-    public init(device: MTLDevice, colorPixelFormat: MTLPixelFormat = .bgra8Unorm) throws {
+    public init(device: MTLDevice, colorPixelFormat: MTLPixelFormat = .bgra8Unorm_srgb) throws {
         self.device = device
         guard let queue = device.makeCommandQueue() else { throw RendererError.noCommandQueue }
         commandQueue = queue
@@ -120,7 +126,7 @@ public final class HaloRenderer {
             throw RendererError.pipeline("\(error)")
         }
 
-        field = SphereParticleField(seed: 0)
+        field = SphereParticleField()
         let length = field.spriteCount * MemoryLayout<HaloSprite>.stride
         buffers = try (0..<3).map { _ in
             guard let buffer = device.makeBuffer(length: length, options: .storageModeShared)
@@ -129,17 +135,33 @@ public final class HaloRenderer {
         }
     }
 
-    /// Changes what the halo shows. Each message gets its own particle field, seeded from the message's public rendezvous name.
+    /// Changes what the orb shows. The globe itself stays the same; a message brings its own colours.
     ///
-    /// - Parameter transmitting: false draws the same orb without its data, for the device that has just read it.
-    public func show(_ message: PairingMessage?, transmitting: Bool = true) {
+    /// - Parameters:
+    ///   - transmitting: false draws the same orb without its data, for the device that has just read it.
+    ///   - resting: the colours to wear while there is no message.
+    public func show(_ message: PairingMessage?, transmitting: Bool = true, resting: OrbPalette = .glacierGold) {
         let sent = transmitting ? message : nil
-        if sent != transmitter?.message { transmitter = sent.map(HaloTransmitter.init(message:)) }
-        // Every field has the same number of sprites, so the buffer never needs to grow.
-        let seed = message?.styleSeed ?? 0
-        guard seed != fieldSeed else { return }
-        fieldSeed = seed
-        field = SphereParticleField(seed: seed)
+        if sent != transmitter?.message {
+            transmitter = sent.map(VeilTransmitter.init(message:))
+            shownSince = nil
+        }
+        let next = message?.palette ?? resting
+        guard next != palette else { return }
+        colorsBefore = colors
+        // The very first colours are simply there.
+        recolouredAt = palette == nil ? -.infinity : nil
+        palette = next
+        if recolouredAt != nil { colors = next.colors }
+    }
+
+    /// The colours at `time`: smootherstep from the last palette to the one on show.
+    private func recolour(at time: Double) {
+        guard let palette else { return }
+        let start = recolouredAt ?? time
+        recolouredAt = start
+        let t = Float(min(1, max(0, (time - start) / Self.recolouring)))
+        colors = colorsBefore.mixed(with: palette.colors, t * t * t * (t * (6 * t - 15) + 10))
     }
 
     /// Encodes one frame into `pass`.
@@ -152,11 +174,6 @@ public final class HaloRenderer {
     public func draw(into pass: MTLRenderPassDescriptor, size: CGSize, time: Double, appearance: HaloAppearance) -> MTLCommandBuffer? {
         guard size.width >= 1, size.height >= 1, let commandBuffer = commandQueue.makeCommandBuffer() else { return nil }
 
-        if let transmitter {
-            transmitter.levels(at: time, into: &levels)
-        } else {
-            levels = restingLevels
-        }
         // Never overwrite vertices still owned by the GPU. Drop a late frame
         // without blocking the main actor or slowing the symbol clock.
         let slot = available[nextBuffer]
@@ -166,13 +183,21 @@ public final class HaloRenderer {
         let sprites = UnsafeMutableBufferPointer(
             start: spriteBuffer.contents().bindMemory(to: HaloSprite.self, capacity: field.spriteCount), count: field.spriteCount
         )
-        field.write(levels: levels, appearance: appearance, transmitting: transmitter != nil, into: sprites)
+        recolour(at: time)
+        if let transmitter {
+            let since = shownSince ?? time
+            shownSince = since
+            transmitter.signal(at: time, into: &signal)
+            field.write(signal: signal, strength: VeilTransmitter.strength(age: time - since, palette: transmitter.message.palette), colors: colors, appearance: appearance, into: sprites)
+        } else {
+            field.write(signal: nil, colors: colors, appearance: appearance, into: sprites)
+        }
 
         // The reference globe occupies three quarters of the shorter side.
         let radiusInPixels = Float(min(size.width, size.height)) * 0.375 / SphereParticleField.radius
         var uniforms = Uniforms(
             scale: SIMD2(radiusInPixels / Float(size.width / 2), radiusInPixels / Float(size.height / 2)),
-            minRadius: 0.75 / radiusInPixels,
+            minRadius: 0.55 / radiusInPixels,
             gain: 1
         )
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { slot.signal(); return nil }

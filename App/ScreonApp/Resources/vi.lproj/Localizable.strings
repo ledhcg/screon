@@ -339,3 +339,12 @@
 "Scan the orb instead" = "Quét quả cầu";
 "That orb belongs to an iPhone or iPad. Scan the one on your Mac." = "Quả cầu đó là của một iPhone hoặc iPad. Hãy quét quả cầu trên máy Mac của bạn.";
 "This removes the computer, its saved password and its App Mode pairing from this device. The Mac still lists this device as paired: remove it in Screon on the Mac to take that away too." = "Thao tác này xoá máy tính, mật khẩu đã lưu và ghép đôi App Mode khỏi thiết bị này. Máy Mac vẫn coi thiết bị này là đã ghép đôi: hãy gỡ nó trong Screon trên máy Mac để xoá nốt.";
+
+/* Colours of the orb */
+"New colour with every code" = "Đổi màu theo từng mã";
+"Glacier Gold" = "Băng vàng";
+"Aurora" = "Cực quang";
+"Ember" = "Than hồng";
+"Moonstone" = "Đá mặt trăng";
+"Nebula" = "Tinh vân";
+"Jade" = "Ngọc bích";

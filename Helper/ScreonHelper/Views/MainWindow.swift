@@ -1,6 +1,7 @@
 import AppKit
 import HaloDisplay
 import HelperCore
+import OpticalLink
 import SwiftUI
 
 /// The app's window: a sidebar with four pages.
@@ -118,7 +119,7 @@ private struct OverviewPage: View {
 
     private var hero: some View {
         HStack(spacing: 18) {
-            HaloView(message: nil, transmitting: false, animated: false)
+            HaloView(message: nil, transmitting: false, animated: false, resting: model.orbPalette ?? .glacierGold)
                 .frame(width: 128, height: 128)
                 .background(Style.night, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -346,6 +347,13 @@ private struct SettingsPage: View {
                     } label: {
                         Label("Could not change the login item.", systemImage: "exclamationmark.triangle.fill")
                     }
+                }
+            }
+            Section("Orb") {
+                Picker("Colour", selection: $model.orbPalette) {
+                    Text(OrbPalette?.none.title).tag(OrbPalette?.none)
+                    Divider()
+                    ForEach(OrbPalette.allCases, id: \.self) { Text(Optional($0).title).tag(Optional($0)) }
                 }
             }
             Section {

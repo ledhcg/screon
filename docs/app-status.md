@@ -598,3 +598,18 @@ the rotation of the code every 60 seconds with a real iPad mid-scan, and the cam
 Not yet verified: scanning with a real camera and the circle's mapping to the picture on a device; both screens side by side; the approval
 window with Touch ID in the merged app; App Mode sessions and Screen Sharing sessions through the merged app; updating over an installed
 0.3.x; dark appearance of the Mac window; iPad layouts; the other UI tests after the merge.
+
+## Hidden orb signal (2026-12-22)
+
+| Verified | Evidence |
+|---|---|
+| A code changes neither place, size, brightness nor blue of any star, in every palette | `SphereTests.aCodeOnlyShiftsColourALittle` |
+| Stars never jump or pop from one frame to the next | `SphereTests.theGlobeKeepsItsSizeAndNeverJumps` |
+| A refreshed code wears other colours, or the chosen ones | `LinkHostTests.codesWearTheChosenColoursOrNewOnesEachTime`; looked at in the Mac app |
+| Read through a software camera (screen pixels cut off at white and stored in 8 bits, then blur, sRGB, noise, half-resolution colour): 270 of 270 scans, 15 scenes in 6 palettes, words under the orb and a non-Retina screen included, none wrong, median 1.2 s, worst 1.8 s | `Tools/orb-benchmark/run.sh 18` |
+| What the GPU draws is what the scanner reads, 280 to 1100 px | `RendererScanTests` |
+| Read off the window of the real Mac app and paired | throwaway client on the same Mac, 10 screenshots |
+| Noise, empty orbs, contradictory or malformed symbols are refused | `VeilCodeTests`, `VeilScanTests` |
+
+Not yet verified: **a real camera pointed at a real screen** (colour moiré, exposure, auto white balance), and whether people notice the
+code on a wide-gamut or 120 Hz display. The software camera is a model, not a measurement.

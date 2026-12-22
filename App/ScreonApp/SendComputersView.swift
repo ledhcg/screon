@@ -23,6 +23,8 @@ struct SendComputersView: View {
     @State private var stage: Stage = .choosing
     @State private var includePasswords = false
     @State private var host: LinkHost?
+    /// Raw value of the orb's palette; -1 gives every code new colours.
+    @AppStorage("orbPalette") private var paletteChoice = -1
 
     private var sendable: [SavedConnection] { model.saved.filter { !$0.isLinked } }
     private var linkedCount: Int { model.saved.count - sendable.count }
@@ -120,6 +122,10 @@ struct SendComputersView: View {
                 .font(.subheadline)
                 .foregroundStyle(.white.opacity(0.65))
                 .multilineTextAlignment(.center)
+            if phase == .waiting {
+                OrbPalettePicker(selection: Binding(get: { palette }, set: { choose($0) })) { Self.title(of: $0) }
+                    .sensoryFeedback(.selection, trigger: paletteChoice)
+            }
             Spacer(minLength: 0)
         }
         .padding(24)
@@ -132,6 +138,30 @@ struct SendComputersView: View {
     private func result(systemImage: String, tint: Color, title: String) -> some View {
         ContentUnavailableView {
             Label(title, systemImage: systemImage).foregroundStyle(tint, .primary)
+        }
+    }
+
+    // MARK: Colour
+
+    private var palette: OrbPalette? { OrbPalette(rawValue: paletteChoice) }
+
+    private func choose(_ palette: OrbPalette?) {
+        paletteChoice = palette?.rawValue ?? -1
+        Task {
+            await host?.setPalette(palette)
+            await host?.refreshCode()
+        }
+    }
+
+    private static func title(of palette: OrbPalette?) -> String {
+        switch palette {
+        case nil: String(localized: "New colour with every code")
+        case .glacierGold?: String(localized: "Glacier Gold")
+        case .aurora?: String(localized: "Aurora")
+        case .ember?: String(localized: "Ember")
+        case .moonstone?: String(localized: "Moonstone")
+        case .nebula?: String(localized: "Nebula")
+        case .jade?: String(localized: "Jade")
         }
     }
 
@@ -150,6 +180,7 @@ struct SendComputersView: View {
                 trust: MemoryTrustStore(), advertiseStableName: false
             ))
             self.host = host
+            await host.setPalette(palette)
             try await host.start()
             try await host.beginPairing()
         } catch {

@@ -19,7 +19,44 @@ connection. Everything else travels over that connection, encrypted.
 Later connections to a paired Mac skip steps 1 and 2: the device finds the helper by its stable Bonjour name and both sides
 prove the keys they pinned.
 
-## The halo code (`OpticalLink`)
+## The hidden signal (`Veil…` in `OpticalLink`)
+
+An orb shows no code. It is a globe of about 16,500 stars (dust, a thin shell, five drifting ridges), and the code is a slight shift in how red some of them are. Nobody can point at
+it, because nothing is there that would not be there anyway.
+
+| Step | What | Why |
+|---|---|---|
+| Message | 53 bytes and a check byte, nine blocks of 6 | what `PairingMessage` carries |
+| Fountain | each symbol is the XOR of some blocks, 63 different mixtures | any nine independent symbols will do; missed ones do not matter |
+| Symbol | seed, block, CRC-12, then a rate 1/2, K = 7 convolutional code: 144 bits, 8 symbols a second | soft-decision Viterbi decoding reads bits far below the noise of a single patch |
+| Spreading | every bit on four chips, two redder and two less red; 672 chips in sunflower order, shuffled | no ring, row or cluster to see; glare hides part of a bit at most |
+| Embedding | for every frame, compute what a scanner would read from the natural stars and change only what is missing | the texture of the globe costs nothing, so the shift stays small |
+
+The chips stand still on screen while the stars turn through them. Position, size, brightness and blue of every star are the same with and
+without a code; red is traded for green at equal luminance (`SphereTests.aCodeOnlyShiftsColourALittle`), so there is nothing to flicker.
+A chip counts by how much light it has, so the nearly dark core of the globe costs little. The artwork's own colours are taken out first:
+blue relative to luminance does not change in the trade, and a line fitted to it predicts how red each chip is by nature (`VeilTint`). Both
+sides subtract that prediction. A new code starts at strength 0.06 (Nebula 0.078) and, after two seconds without a scan, rises to 0.12 over
+the next six.
+
+**Colours.** There are six palettes. Which one a code wears follows from the last byte of its public rendezvous name, so the scanning
+device shows the same colours without being told. By default every new code wears another palette; the user can fix one. The shape of the
+globe never changes, only its colours travel, over 2.4 s.
+
+The scanner has no markers to look for. It looks along rays for places where light ends, lets
+them vote for the circle most of them agree on (words and window edges lose), fits an ellipse to the outline of the globe, turns a known pattern of 96 chips until it
+correlates, and tries views leaned in depth by sliding the disc within itself (a hyperbolic translation, which leaves the outline where it
+is). Pictures of the same symbol are added up; the pattern changes sign with every symbol and so marks where one ends. Once a symbol is
+read, the 576 data chips refine the position for the next picture. Redness is measured in linear light as a share of red and green, so exposure
+and brightness cancel out.
+
+**What this is not.** Hiding is a matter of looks, not of security. The layout is public and any copy of Screon can read an orb it can see.
+What protects a pairing is unchanged: a random secret used once and replaced every minute, the commitment to the handshake key, and
+approval on the Mac.
+
+## The earlier halo code
+
+Orbs up to app version 1.1.0 (11) and Mac version 0.4.0 (10) showed this code. Scanners still read it; nothing draws it any more.
 
 Geometry, in units of the halo radius: four data bands at 0.50, 0.63, 0.76 and 0.89 holding 16, 24, 32 and 40 *cell pairs*, and
 three warm anchors at radius 1.02, at 0°, 120° and 205°. Each cell is a swarm of 22 particles. Nothing marks the cells; the scanner

@@ -157,3 +157,15 @@
 "Screon could not start completely." = "Screon chưa khởi động được hoàn toàn.";
 "This Mac has no network address yet. Connect it to a network." = "Máy Mac này chưa có địa chỉ mạng. Hãy kết nối máy vào một mạng.";
 "Turn it on to see and control the whole screen." = "Hãy bật để xem và điều khiển toàn bộ màn hình.";
+
+/* Colours of the orb */
+"New colour with every code" = "Đổi màu theo từng mã";
+"Glacier Gold" = "Băng vàng";
+"Aurora" = "Cực quang";
+"Ember" = "Than hồng";
+"Moonstone" = "Đá mặt trăng";
+"Nebula" = "Tinh vân";
+"Jade" = "Ngọc bích";
+"New code" = "Mã mới";
+"Orb" = "Quả cầu";
+"Colour" = "Màu sắc";

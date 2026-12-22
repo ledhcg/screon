@@ -1,5 +1,7 @@
 # Screon Orb v2 implementation plan
 
+> Superseded: the orb now hides its signal in the colour of its stars. See [pairing](pairing.md).
+
 Baseline: iOS 1.0.0 (6). See [motion and decoding study](orb-motion-and-decoding.md)
 for the prototype, assumptions and failure cases. This change targets both emitters
 and the iPhone/iPad receiver. See the distribution status below.

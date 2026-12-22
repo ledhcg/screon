@@ -61,11 +61,14 @@ public struct HaloAim: Sendable, Equatable {
     /// How much around the circle is looked at, in radii: enough to notice an orb just outside and say which way to move.
     static let reach = 1.5
 
+    /// Radius of a globe's outline in the units of a `HaloPose`.
+    static let outline = 1.08
+
     /// `held`: an orb is already being read.
     public func placement(of pose: HaloPose, held: Bool = false) -> Placement {
         let limit = radius * (held ? Self.heldSlack : Self.slack)
         // A tilted orb is an ellipse; its long axis is what has to fit.
-        let extent = Double(SphereParticleField.radius) * pose.scale * pose.anisotropy.squareRoot()
+        let extent = Self.outline * pose.scale * pose.anisotropy.squareRoot()
         guard extent <= limit else { return .tooClose }
         let away = pose.centre - centre
         guard (away * away).sum().squareRoot() + extent <= limit else { return .offCentre }
@@ -299,14 +302,21 @@ public struct HaloScanner: Sendable {
         public var pose: HaloPose?
         /// Independent frames collected, out of `needed`.
         public var collected = 0
-        public var needed = HaloReceiver.needed
+        public var needed = HaloScanner.needed
         public var message: PairingMessage?
     }
 
+    /// Independent symbols that rebuild a message.
+    public static let needed = VeilFrame.sourceBlocks
+
+    private var veil = VeilDetector()
+    private var veilReceiver = VeilReceiver()
+    // Orbs and halos drawn by versions before the hidden signal are still read.
     private var detector = HaloDetector()
     private var receiver = HaloReceiver()
     private var rectifier = OrbRectifier()
     private var smallFrames = 0
+    private var pictures = 0
     /// Images since the last one that was read, while frames are being collected.
     private var idleFrames = 0
     /// Give up on a half-read message after this many images without reading (about 1.5 s): the user has moved on.
@@ -316,6 +326,8 @@ public struct HaloScanner: Sendable {
     public init() {}
 
     public mutating func reset() {
+        veil.reset()
+        veilReceiver.reset()
         receiver.reset()
         rectifier.reset()
         smallFrames = 0
@@ -329,15 +341,21 @@ public struct HaloScanner: Sendable {
         guard let view = image.cropped(around: aim.centre, reach: aim.radius * HaloAim.reach) else {
             var status = Status()
             forgetIfAbandoned(locked: false)
-            status.collected = receiver.collected
+            status.collected = collected
             return status
         }
         return scan(view.image, aim: aim, origin: view.origin)
     }
 
+    /// Progress out of `needed`, whichever kind of orb is being read.
+    private var collected: Int {
+        max(veilReceiver.collected, receiver.collected * Self.needed / HaloReceiver.needed)
+    }
+
     private mutating func forgetIfAbandoned(locked: Bool) {
-        idleFrames = locked || receiver.collected == 0 ? 0 : idleFrames + 1
+        idleFrames = locked || collected == 0 ? 0 : idleFrames + 1
         if idleFrames >= Self.patience {
+            veilReceiver.reset()
             receiver.reset()
             idleFrames = 0
         }
@@ -345,6 +363,14 @@ public struct HaloScanner: Sendable {
 
     private mutating func scan(_ image: HaloImage, aim: HaloAim?, origin: SIMD2<Double>) -> Status {
         var status = Status()
+        if readVeil(image, aim: aim, origin: origin, into: &status) { return status }
+        // Two searches on one picture take too long. While a globe is being looked for, every other picture goes to the older codes.
+        pictures &+= 1
+        if veil.searchingGlobe, receiver.collected == 0, pictures % 2 == 0 {
+            forgetIfAbandoned(locked: false)
+            status.collected = collected
+            return status
+        }
         let poses = detector.poses(in: image)
         var match: OrbRectifier.Match?
         for pose in poses {
@@ -359,7 +385,7 @@ public struct HaloScanner: Sendable {
             match = rectifier.match(image, poses: poses)
         }
         if let aim, let found = match {
-            let placement = aim.placement(of: found.pose.moved(by: origin), held: receiver.collected > 0)
+            let placement = aim.placement(of: found.pose.moved(by: origin), held: collected > 0)
             if placement != .inside {
                 // Seen but not aimed at: say so and take nothing from it.
                 status.misplaced = placement
@@ -386,7 +412,43 @@ public struct HaloScanner: Sendable {
         }
         status.moveCloser = smallFrames >= 10 || status.misplaced == .tooFar
         if status.message == nil { forgetIfAbandoned(locked: status.locked) }
-        status.collected = receiver.collected
+        status.collected = collected
         return status
+    }
+
+    /// Looks for a hidden signal. True when one was found, whether or not the orb was where it should be.
+    private mutating func readVeil(_ image: HaloImage, aim: HaloAim?, origin: SIMD2<Double>, into status: inout Status) -> Bool {
+        let size = SIMD2(Double(image.width), Double(image.height))
+        let centre = aim.map { $0.centre - origin } ?? size / 2, radius = aim.map { $0.radius * 0.85 } ?? size.min() * 0.36
+        guard let reading = veil.read(image, centre: centre, radius: radius) else { return false }
+        let pose = HaloPose(reading.pose).moved(by: origin)
+        let placement = aim?.placement(of: pose, held: collected > 0) ?? .inside
+        if placement == .inside {
+            switch veilReceiver.ingest(reading.frame) {
+            case .complete(let message): status.message = message
+            case .progress, .repeated: break
+            case .rejected: veil.reset()
+            }
+            status.locked = true
+            status.pose = pose
+        } else {
+            status.misplaced = placement
+        }
+        smallFrames = 0
+        status.moveCloser = placement == .tooFar
+        if status.message == nil { forgetIfAbandoned(locked: status.locked) }
+        status.collected = status.message == nil ? collected : Self.needed
+        return true
+    }
+}
+
+extension HaloPose {
+    /// The same view in halo units, perspective left out.
+    init(_ pose: VeilPose) {
+        let unit = 1 / (HaloAim.outline * pose.k), c = pose.centre
+        let a = pose.a * unit, b = pose.b * unit, c1 = pose.c * unit, d = pose.d * unit
+        let det = a * d - b * c1, energy = a * a + b * b + c1 * c1 + d * d
+        let spread = max(0, energy * energy - 4 * det * det).squareRoot(), smallest = max(1e-9, (energy - spread) / 2)
+        self.init(a: a, b: b, c: c1, d: d, tx: c.x, ty: c.y, anisotropy: ((energy + spread) / 2 / smallest).squareRoot())
     }
 }

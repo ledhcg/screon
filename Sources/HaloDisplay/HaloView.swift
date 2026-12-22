@@ -35,8 +35,8 @@ public final class HaloMetalView: MTKView, MTKViewDelegate {
     public init() {
         let device = MTLCreateSystemDefaultDevice()
         super.init(frame: .zero, device: device)
-        if let device { renderer = try? HaloRenderer(device: device, colorPixelFormat: .bgra8Unorm) }
-        colorPixelFormat = .bgra8Unorm
+        if let device { renderer = try? HaloRenderer(device: device, colorPixelFormat: .bgra8Unorm_srgb) }
+        colorPixelFormat = .bgra8Unorm_srgb
         clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         framebufferOnly = true
         preferredFramesPerSecond = ProcessInfo.processInfo.isLowPowerModeEnabled ? 30 : 60
@@ -55,10 +55,11 @@ public final class HaloMetalView: MTKView, MTKViewDelegate {
         fatalError("HaloMetalView is created in code")
     }
 
-    public func show(_ message: PairingMessage?, transmitting: Bool = true) {
+    public func show(_ message: PairingMessage?, transmitting: Bool = true, resting: OrbPalette = .glacierGold) {
         // The code is gone once paired, but the particles that showed it are the ones that form the check mark.
         if message == nil, phase == .completed { return }
-        renderer?.show(message, transmitting: transmitting)
+        renderer?.show(message, transmitting: transmitting, resting: resting)
+        if !isAnimated { setNeedsDisplay(bounds) }
     }
 
     private func updatePause() {
@@ -119,11 +120,16 @@ public struct HaloView: View {
     private let phase: HaloPhase
     private let transmitting: Bool
     private let animated: Bool
+    private let resting: OrbPalette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// - Parameter transmitting: false draws the message's orb without its data: what the scanning device shows after reading it.
     /// - Parameter animated: false draws a single still frame.
-    public init(message: PairingMessage?, phase: HaloPhase = .waiting, transmitting: Bool = true, animated: Bool = true) {
+    /// - Parameter resting: the colours to wear while there is no message. A message brings its own.
+    public init(
+        message: PairingMessage?, phase: HaloPhase = .waiting, transmitting: Bool = true, animated: Bool = true, resting: OrbPalette = .glacierGold
+    ) {
+        self.resting = resting
         self.message = message
         self.phase = phase
         self.transmitting = transmitting
@@ -131,7 +137,7 @@ public struct HaloView: View {
     }
 
     public var body: some View {
-        Representable(message: message, phase: phase, transmitting: transmitting, animated: animated, reduceMotion: reduceMotion)
+        Representable(message: message, phase: phase, transmitting: transmitting, animated: animated, resting: resting, reduceMotion: reduceMotion)
             .aspectRatio(1, contentMode: .fit)
             .accessibilityHidden(true) // the surrounding screen describes what to do; the particles themselves say nothing
     }
@@ -142,13 +148,14 @@ public struct HaloView: View {
         let phase: HaloPhase
         let transmitting: Bool
         let animated: Bool
+        let resting: OrbPalette
         let reduceMotion: Bool
 
         func makeUIView(context: Context) -> HaloMetalView { HaloMetalView() }
 
         func updateUIView(_ view: HaloMetalView, context: Context) {
             view.phase = phase
-            view.show(message, transmitting: transmitting)
+            view.show(message, transmitting: transmitting, resting: resting)
             view.reduceMotion = reduceMotion
             view.isAnimated = animated
         }
@@ -159,13 +166,14 @@ public struct HaloView: View {
         let phase: HaloPhase
         let transmitting: Bool
         let animated: Bool
+        let resting: OrbPalette
         let reduceMotion: Bool
 
         func makeNSView(context: Context) -> HaloMetalView { HaloMetalView() }
 
         func updateNSView(_ view: HaloMetalView, context: Context) {
             view.phase = phase
-            view.show(message, transmitting: transmitting)
+            view.show(message, transmitting: transmitting, resting: resting)
             view.reduceMotion = reduceMotion
             view.isAnimated = animated
         }
