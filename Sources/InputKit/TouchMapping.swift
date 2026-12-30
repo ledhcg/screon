@@ -132,7 +132,10 @@ public struct TouchMapper: Sendable {
     /// "Click to drag" (drag lock): the left button stays down between gestures, so the pointer can be carried across several swipes
     /// (and across edge scrolling) before dropping. A tap drops at the tapped point (direct touch) or at the pointer (trackpad).
     public private(set) var isDragLocked = false
+    /// Mouse buttons currently held by an external control (for example the iPad thumb pad) so the other hand or Apple Pencil can point/drag.
+    public private(set) var externalButtons: PointerButtons = []
     private var buttons: PointerButtons = []
+    private var effectiveButtons: PointerButtons { buttons.union(externalButtons) }
     private var lastLocation: CGPoint?
     private var scrollAccumulator = CGPoint.zero
     private var isDragging = false
@@ -229,9 +232,25 @@ public struct TouchMapper: Sendable {
 
     /// Releases every held button (when a gesture is cancelled, on backgrounding, on disconnect) so the Mac is not left with a stuck mouse button.
     public mutating func releaseAll() -> [InputIntent] {
-        defer { buttons = []; isDragging = false; isDragLocked = false; lastLocation = nil; scrollAccumulator = .zero }
-        guard !buttons.isEmpty else { return [] }
+        let hadButtons = !effectiveButtons.isEmpty
+        defer { buttons = []; externalButtons = []; isDragging = false; isDragLocked = false; lastLocation = nil; scrollAccumulator = .zero }
+        guard hadButtons else { return [] }
         return [.pointer(at: RemotePoint(x: Double(pointer.x), y: Double(pointer.y)), buttons: [], modifiers: nil)]
+    }
+
+    /// Presses a mouse button held by an external control (such as the iPad lower-edge thumb pad) so the other hand or Pencil can point/drag.
+    public mutating func externalButtonDown(_ button: PointerButtons, in space: some RemoteCoordinateSpace) -> [InputIntent] {
+        guard !button.isEmpty, !externalButtons.contains(button) else { return [] }
+        if !hasPointer { pointer = (Int(space.remoteSize.width) / 2, Int(space.remoteSize.height) / 2) }
+        externalButtons.insert(button)
+        return [pointerIntent(pointer)]
+    }
+
+    /// Releases a mouse button previously held via `externalButtonDown(_:in:)`.
+    public mutating func externalButtonUp(_ button: PointerButtons) -> [InputIntent] {
+        guard !button.isEmpty, externalButtons.contains(button) else { return [] }
+        externalButtons.remove(button)
+        return [pointerIntent(pointer)]
     }
 
     // MARK: - Drag lock ("click to drag")
@@ -416,16 +435,17 @@ public struct TouchMapper: Sendable {
     // MARK: - Click, drag, scroll
 
     private func pointerIntent(_ target: (x: Int, y: Int)) -> InputIntent {
-        .pointer(at: RemotePoint(x: Double(target.x), y: Double(target.y)), buttons: buttons, modifiers: nil)
+        .pointer(at: RemotePoint(x: Double(target.x), y: Double(target.y)), buttons: effectiveButtons, modifiers: nil)
     }
 
     /// One click: move to the position, press, release.
     private mutating func click(_ button: PointerButtons, at target: (x: Int, y: Int)) -> [InputIntent] {
         let point = RemotePoint(x: Double(target.x), y: Double(target.y))
+        let base = effectiveButtons
         return [
-            .pointer(at: point, buttons: buttons, modifiers: nil),
-            .pointer(at: point, buttons: buttons.union(button), modifiers: nil),
-            .pointer(at: point, buttons: buttons, modifiers: nil),
+            .pointer(at: point, buttons: base, modifiers: nil),
+            .pointer(at: point, buttons: base.union(button), modifiers: nil),
+            .pointer(at: point, buttons: base, modifiers: nil),
         ]
     }
 
@@ -510,7 +530,7 @@ public struct TouchMapper: Sendable {
         guard lineY != 0 || lineX != 0 else { return [] }
         pointer = anchor
         return [.scroll(
-            at: RemotePoint(x: Double(anchor.x), y: Double(anchor.y)), buttons: buttons, dx: Double(lineX), dy: Double(lineY),
+            at: RemotePoint(x: Double(anchor.x), y: Double(anchor.y)), buttons: effectiveButtons, dx: Double(lineX), dy: Double(lineY),
             phase: .none, momentumPhase: .none, isContinuous: false
         )]
     }
@@ -523,7 +543,7 @@ public struct TouchMapper: Sendable {
         let anchor = (policy.mode == .directTouch || atLocation ? space.remotePixel(forView: location, clamped: true) : nil) ?? pointer
         let at = RemotePoint(x: Double(anchor.x), y: Double(anchor.y))
         func event(_ dx: Int32, _ dy: Int32, _ phase: InputPhase, _ momentum: InputPhase) -> InputIntent {
-            .scroll(at: at, buttons: buttons, dx: Double(dx), dy: Double(dy), phase: phase, momentumPhase: momentum, isContinuous: true)
+            .scroll(at: at, buttons: effectiveButtons, dx: Double(dx), dy: Double(dy), phase: phase, momentumPhase: momentum, isContinuous: true)
         }
         switch phase {
         case .began:
