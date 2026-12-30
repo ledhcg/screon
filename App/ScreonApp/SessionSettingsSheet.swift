@@ -42,6 +42,10 @@ struct SessionSettingsView: View {
 
     private var control: some View {
         Panel {
+            if controller.supportsMicrophone {
+                SwitchRow("Microphone", icon: .microphone, isOn: Binding(get: { controller.microphone.isActive }, set: { controller.setMicrophone($0) }))
+                if case .failed(let message) = controller.microphone.state { Banner(Text(verbatim: message), icon: .alert, paint: .warning) }
+            }
             ChoiceRow(
                 "Mode", icon: .pointerClick, selection: Binding(get: { controller.isViewOnly }, set: { controller.setViewOnly($0) }),
                 options: [Option(false, "Take control", icon: .pointerClick), Option(true, "View only", icon: .eye)])

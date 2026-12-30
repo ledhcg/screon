@@ -101,6 +101,7 @@ struct SessionView: View {
     @State private var toolbarFrame = CGRect.zero
     @State private var keyBarFrame = CGRect.zero
     @State private var bannerFrame = CGRect.zero
+    @State private var microphoneFrame = CGRect.zero
     /// The toolbar collapses into a small pill to make room for the Mac screen. Starts collapsed on a phone (`DeviceProfile`).
     @State private var isToolbarCollapsed: Bool
     @State private var showsSettings = false
@@ -118,7 +119,7 @@ struct SessionView: View {
     }
 
     private var excludedRegions: [CGRect] {
-        [toolbarFrame, keyBarFrame, bannerFrame].filter { $0 != .zero }.map { $0.insetBy(dx: -12, dy: -12) }
+        [toolbarFrame, keyBarFrame, bannerFrame, microphoneFrame].filter { $0 != .zero }.map { $0.insetBy(dx: -12, dy: -12) }
     }
 
     /// The toolbar floats at the top centre. DEBUG UI tests can move it with `SCREON_TOOLBAR_ALIGN=trailing`: XCUITest's `twoFingerTap()`
@@ -199,6 +200,15 @@ struct SessionView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                         .allowsHitTesting(false)
                         .accessibilityIdentifier("offline-banner")
+                }
+                switch controller.microphone.state {
+                case .connecting, .on:
+                    Banner(Text("Microphone on"), icon: .microphone, isBusy: controller.microphone.state == .connecting) {
+                        Button("Turn off") { controller.setMicrophone(false) }.buttonStyle(ActionStyle(.plain))
+                    }
+                    .claimingTouches(frame: $microphoneFrame)
+                    .accessibilityIdentifier("microphone-banner")
+                case .off, .failed: EmptyView()
                 }
                 if let warning = controller.securityWarning {
                     Banner(Text(verbatim: warning), icon: .shieldAlert, paint: .warning)

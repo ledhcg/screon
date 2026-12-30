@@ -177,6 +177,7 @@ private struct OverviewPage: View {
                 Panel("Connected now") {
                     ForEach(connected) { device in
                         Row(Text(device.displayName), icon: device.icon, detail: Text(device.kinds)) {
+                            if device.isSpeaking { Status(Text("Microphone on"), .success) }
                             Button("Disconnect") { model.disconnect(device) }.buttonStyle(ActionStyle(.quiet))
                         }
                     }
@@ -352,13 +353,14 @@ private struct PermissionsPage: View {
                 }
                 .arrives(3)
             }
+            Panel("Microphone") { MicrophoneRows(microphone: model.link.microphone) }.arrives(4)
             if !model.permissions.allGranted {
                 Panel {
                     NoteRow(text: Text("Some permissions only take effect after a restart."), icon: .refresh, paint: .inkSoft) {
                         Button("Restart Screon") { model.relaunch() }.buttonStyle(ActionStyle(.quiet))
                     }
                 }
-                .arrives(4)
+                .arrives(5)
             }
         }
     }
@@ -381,6 +383,40 @@ private struct PermissionsPage: View {
             }
         }
     }
+}
+
+/// The virtual microphone devices speak into. Installing it is the only thing here that needs an administrator.
+private struct MicrophoneRows: View {
+    let microphone: Microphone
+
+    var body: some View {
+        Row("Virtual microphone", icon: .microphone) {
+            if microphone.isWorking {
+                Spinner(size: 16).foregroundStyle(Paint.inkSoft.color)
+            } else {
+                switch microphone.driver {
+                case .missing:
+                    if microphone.canInstall { Button("Install") { run(microphone.install) }.buttonStyle(ActionStyle(.quiet)) }
+                case .outdated:
+                    Status(Text("Update available"), .warning)
+                    if microphone.canInstall { Button("Update") { run(microphone.install) }.buttonStyle(ActionStyle(.quiet)) }
+                case .installed:
+                    Status(Text("Installed"), .success)
+                    Button("Remove") { run(microphone.remove) }.buttonStyle(ActionStyle(.quiet))
+                }
+            }
+        }
+        if microphone.driver != .installed {
+            if microphone.canInstall {
+                NoteRow(text: Text("Sound on this Mac stops for a moment."), icon: .alert) { EmptyView() }
+            } else {
+                NoteRow(text: Text("This copy of Screon is not signed, so it cannot install the microphone."), icon: .alert) { EmptyView() }
+            }
+        }
+        if microphone.hasFailed { NoteRow(text: Text("The microphone could not be changed. Try again."), icon: .alert, paint: .danger) { EmptyView() } }
+    }
+
+    private func run(_ action: @escaping @MainActor () async -> Void) { Task { await action() } }
 }
 
 private struct PermissionCard<Action: View>: View {

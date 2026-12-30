@@ -44,6 +44,14 @@ targets:
         product: HaloDisplay
       - package: Screon
         product: DesignKit
+      - package: Screon
+        product: MicKit
+      # The audio driver travels inside the app and is copied into the system only when the person installs it.
+      - target: ScreonMicrophone
+        link: false
+        codeSign: false
+        copy:
+          destination: resources
     entitlements:
       path: ScreonHelper/ScreonHelper.entitlements
     info:
@@ -84,6 +92,27 @@ targets:
         ENABLE_APP_SANDBOX: NO
         COMBINE_HIDPI_IMAGES: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+  # The virtual microphone: an audio server plug-in. coreaudiod loads it only when it is signed with a Developer ID.
+  ScreonMicrophone:
+    type: bundle
+    platform: macOS
+    sources:
+      - path: MicDriver
+        includes: ["ScreonMicDriver.c"]
+    dependencies:
+      - sdk: CoreAudio.framework
+      - sdk: CoreFoundation.framework
+    settings:
+      base:
+        PRODUCT_NAME: ScreonMicrophone
+        PRODUCT_BUNDLE_IDENTIFIER: com.ledinhcuong.screon.microphone.driver
+        WRAPPER_EXTENSION: driver
+        INFOPLIST_FILE: MicDriver/Info.plist
+        SKIP_INSTALL: YES
+        ARCHS: arm64 x86_64
+        ONLY_ACTIVE_ARCH: NO
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
 
 schemes:
   ScreonHelper:

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The iPhone and iPad as a microphone for the Mac.** Turn it on in the options of a session with a paired Mac, and every app on the Mac can choose "Screon" as its
+  microphone. Sound travels inside the encrypted link and only while Screon is on screen. The Mac app installs the virtual microphone once, on its Permissions page, with an
+  administrator's approval, and removes it again.
 - **Air pointer.** A new touch style on the iPhone: rest a finger on the screen and turn the phone to move the Mac pointer. A tap clicks at the
   pointer, a tap followed by a resting finger drags, two fingers scroll. Slow, normal or fast.
 - **A look of its own.** Every screen of the iPhone, iPad and Mac app is drawn with Screon's own controls, icons, sheets, menus and animations

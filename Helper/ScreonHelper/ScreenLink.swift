@@ -66,6 +66,7 @@ final class ScreenLink {
         var invited = false
     }
 
+    let microphone = Microphone()
     @ObservationIgnored private var host: LinkHost?
     private(set) var isStarting = false
     @ObservationIgnored private var trust: FileTrustStore?
@@ -240,6 +241,9 @@ final class ScreenLink {
         case .remoteControl:
             if isArriving { await finishArrival() }
             Task { await self.serve(session) }
+        case .microphone:
+            if isArriving { await finishArrival() }
+            Task { await self.serveMicrophone(session) }
         case .appModeInvitation:
             // Only a device that scanned the orb now on screen gets one. A device paired earlier cannot raise approval prompts at will.
             guard isArriving else { return await session.stream.close() }
@@ -259,6 +263,17 @@ final class ScreenLink {
         case .transfer:
             await session.stream.close()
         }
+    }
+
+    /// Registered first and checked against the trust store after, for the same reason as in `serve`.
+    private func serveMicrophone(_ session: LinkSession) async {
+        let token = await registry.register(fingerprint: session.peerFingerprint, stream: session.stream)
+        if await trust?.publicKey(forFingerprint: session.peerFingerprint) != nil {
+            await microphone.serve(session)
+        } else {
+            await session.stream.close()
+        }
+        await registry.unregister(token)
     }
 
     // MARK: Screen Sharing sessions

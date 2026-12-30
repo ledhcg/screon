@@ -72,6 +72,8 @@ final class SessionController {
     private(set) var fingersOnlyScrollWithPencil: Bool
 
     let clipboard: ClipboardBridge
+    /// This device's microphone on the Mac. Only a Mac reached through Screon on it can have one.
+    let microphone = MicrophoneLink()
     /// Picture quality mode, persisted between launches (`UserDefaults`).
     private(set) var qualityMode: QualityMode
     /// Briefly reconnecting to apply the new color depth (the user just changed the quality mode). Lets the banner say what is actually happening.
@@ -130,7 +132,7 @@ final class SessionController {
         return .standard
     }
 
-    @ObservationIgnored private var request: Request?
+    private var request: Request?
     @ObservationIgnored private var session: RFBSession?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private weak var screenView: ScreonView?
@@ -278,6 +280,7 @@ final class SessionController {
     }
 
     func disconnect() {
+        microphone.stop()
         screenView?.releaseAllInput() // release keys and mouse buttons before closing, so the Mac is not left with a stuck key
         task?.cancel()
         stopNetworkWatch()
@@ -394,6 +397,7 @@ final class SessionController {
                 guard everConnected else {
                     let offline = networkWatch?.isOnline == false
                     stopNetworkWatch()
+                    microphone.stop()
                     self.request = nil // do not keep the password in memory after failing
                     state = .failed(offline
                         ? NetworkPrecheck.message(for: .offline)
@@ -426,6 +430,7 @@ final class SessionController {
                     await wait(delay)
                 case .giveUp(let reason):
                     stopNetworkWatch()
+                    microphone.stop()
                     self.request = nil
                     latestCursor = nil
                     state = .failed(ConnectionFailureMessage.giveUp(
@@ -451,6 +456,7 @@ final class SessionController {
     // MARK: - Background and network
 
     func appDidEnterBackground() {
+        microphone.stop() // nobody should be heard from an app that is not on screen
         backgroundedAt = Date()
     }
 
@@ -516,6 +522,16 @@ final class SessionController {
 
     /// The phone can be turned to move the pointer: it is held in one hand and has the sensors.
     var supportsAirPointer: Bool { deviceProfile.supportsAirPointer && motionSource != nil }
+
+    var supportsMicrophone: Bool {
+        if case .helper = request?.target { true } else { false }
+    }
+
+    func setMicrophone(_ isOn: Bool) {
+        guard isOn else { return microphone.stop() }
+        guard case .helper(let publicKey, let name) = request?.target else { return }
+        microphone.start(publicKey: publicKey, name: name)
+    }
 
     func setAirSpeed(_ speed: AirSpeed) {
         airSpeed = speed

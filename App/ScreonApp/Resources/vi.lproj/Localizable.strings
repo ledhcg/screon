@@ -317,3 +317,11 @@
 "Show Mac pointer" = "Hiện con trỏ của Mac";
 "Tailscale address" = "Địa chỉ Tailscale";
 "No computers yet" = "Chưa có máy tính nào";
+"Microphone" = "Micro";
+"Microphone on" = "Micro đang bật";
+"Turn off" = "Tắt";
+"The microphone was turned off on the Mac." = "Micro đã bị tắt trên máy Mac.";
+"Screon may not use the microphone. Allow it in Settings." = "Screon chưa được phép dùng micro. Hãy cho phép trong Cài đặt.";
+"Install the virtual microphone in Screon on your Mac first." = "Hãy cài micro ảo trong Screon trên máy Mac trước.";
+"The Mac refused the microphone. Update Screon on it, or pair again." = "Máy Mac từ chối micro. Hãy cập nhật Screon trên máy đó hoặc ghép đôi lại.";
+"The microphone stopped. Try again." = "Micro đã dừng. Hãy thử lại.";

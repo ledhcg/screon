@@ -34,6 +34,8 @@ targets:
       - package: Screon
         product: InputKit
       - package: Screon
+        product: MicKit
+      - package: Screon
         product: ConnectionKit
       - package: Screon
         product: SessionKit
@@ -84,6 +86,8 @@ targets:
           - _rfb._tcp
           - _screon-link._tcp
           - _screon-link._udp
+        # Asked when the person first turns the microphone on. Sound goes to the paired Mac only, encrypted, and is never stored.
+        NSMicrophoneUsageDescription: Screon sends what you say to your Mac, where apps can use it as a microphone.
         # Pairing: the camera reads the orb shown by the Mac app, or by Screon on another device. Frames are processed
         # on the device and never stored.
         NSCameraUsageDescription: Screon uses the camera to scan the orb shown on your Mac or on another device when pairing.

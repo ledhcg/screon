@@ -10,6 +10,8 @@ Read this first; detailed rules live in `.claude/rules/` and repeatable procedur
 Sources/Localization   string lookup by language: the English sentence is the key; per-package `tr()` + `vi.lproj` tables
 Sources/RFBCrypto      DES, AES-ECB, MD5, 4096-bit BigUInt (Montgomery), Miller-Rabin, SecureRandom. No UI
 Sources/RFBKit         RFB protocol: handshake, auth, Raw/CopyRect/ZRLE, cursor, session, send queue. No UIKit
+Sources/CMicAudio      C core of the microphone link: lock-free queue, jitter buffer with clock correction. Runs on audio threads
+Sources/MicKit         a device's microphone on the Mac: Opus frames, sender, receiver, capture (iOS), virtual device and driver installer (macOS)
 Sources/RemoteDisplay  viewport geometry, Metal renderer, ScreonView (UIKit)
 Sources/InputKit       keyboard/touch/pencil → RFB events. Pure logic, no UIKit
 Sources/SessionKit     reconnect policy, clipboard bridge, stream quality, user-facing messages. Pure logic
@@ -29,6 +31,7 @@ Tools/icons            the icon set (icons.json) and the script that turns it in
 Tools/replay-check     independent Python ZRLE encoder/decoder     Tools/mock-link-helper  fake Mac app for App Mode (127.0.0.1)
 Helper/                Screon for Mac: window and menu bar app (project.yml = source of truth; the .xcodeproj is generated). Orb pairing, the
                        encrypted Screen Sharing tunnel (`ScreenLink`) and App Mode (`HelperModel` → `HelperCore`)
+Helper/MicDriver/      the virtual microphone (audio server plug-in, C); `test/run.sh` tests it without installing anything
 scripts/               helper release skeletons (make-helper-dmg.sh, sign-update-manifest.swift)
 App/                   SwiftUI app (project.yml = source of truth; the .xcodeproj is generated and git-ignored)
 docs/                  pairing.md (halo pairing design), protocol-notes.md (what Apple's server does), app-status.md (what is verified)

@@ -10,6 +10,7 @@ let package = Package(
         .library(name: "RFBKit", targets: ["RFBKit"]),
         .library(name: "RemoteDisplay", targets: ["RemoteDisplay"]),
         .library(name: "InputKit", targets: ["InputKit"]),
+        .library(name: "MicKit", targets: ["MicKit"]),
         .library(name: "ConnectionKit", targets: ["ConnectionKit"]),
         .library(name: "SessionKit", targets: ["SessionKit"]),
         .library(name: "Localization", targets: ["Localization"]),
@@ -66,6 +67,10 @@ let package = Package(
         .target(name: "PairingKit", dependencies: ["RFBCrypto"]),
         // Pairing over the local network: listener, client, encrypted byte stream, trust store, relay.
         .target(name: "LinkKit", dependencies: ["PairingKit", "OpticalLink", "RFBKit", "RFBCrypto"]),
+        // The real-time core of the microphone link: a lock-free queue and a jitter buffer. C, because an audio thread may not allocate or lock.
+        .target(name: "CMicAudio"),
+        // A device's microphone over the encrypted link: Opus, sender, receiver, capture (iOS), virtual device (macOS).
+        .target(name: "MicKit", dependencies: ["CMicAudio", "RFBKit"]),
         // App Mode: wire format of the Screon link between the iPad app and the Mac helper. Pure, iOS + macOS.
         .target(name: "LinkProtocol"),
         // App Mode transport: QUIC/TLS over Network.framework, identities, pairing, resume. iOS + macOS.
@@ -97,6 +102,7 @@ let package = Package(
         .testTarget(name: "DesignKitTests", dependencies: ["DesignKit"]),
         .testTarget(name: "PairingKitTests", dependencies: ["PairingKit", "RFBCrypto"]),
         .testTarget(name: "LinkKitTests", dependencies: ["LinkKit", "PairingKit", "OpticalLink", "RFBKit"]),
+        .testTarget(name: "MicKitTests", dependencies: ["MicKit", "CMicAudio", "RFBKit"]),
         .testTarget(name: "RFBKitTests", dependencies: ["RFBKit", "RFBCrypto"]),
         .testTarget(name: "RemoteDisplayTests", dependencies: ["RemoteDisplay", "RFBKit", "Localization"]),
         .testTarget(name: "InputKitTests", dependencies: ["InputKit", "RFBKit", "Localization"]),

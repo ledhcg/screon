@@ -46,6 +46,8 @@ public enum LinkRequest: UInt8, Sendable {
     case transfer = 2
     /// Receive a single-use App Mode invitation. The Mac answers only a device that has paired a moment ago with the orb on its screen.
     case appModeInvitation = 3
+    /// Speak into the Mac's virtual microphone (`MicKit`).
+    case microphone = 4
 }
 
 enum LinkWire {
