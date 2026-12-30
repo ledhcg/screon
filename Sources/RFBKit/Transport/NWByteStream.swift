@@ -7,6 +7,8 @@ extension NWParameters {
     /// - **Keepalive** (20 s idle, then 3 probes 5 s apart): if the peer disappears (Mac sleeps, Wi-Fi changes), the system
     ///   reports an error after about 35 seconds. Without it, RFB sends nothing while the screen is idle, so a dead connection can hang for minutes,
     ///   and automatic reconnection would never be triggered.
+    /// - **Drop time** (12 s): keepalive only speaks while nothing is waiting to be acknowledged. Somebody who moves the pointer over a dead
+    ///   network always has something waiting, and TCP would go on repeating it for minutes without a word to the app.
     /// - **`TCP_NODELAY`**: each mouse or key event is only a few bytes. Nagle's algorithm batches them while waiting for an ACK, which delays input.
     public static var rfbTCP: NWParameters {
         let tcp = NWProtocolTCP.Options()
@@ -15,6 +17,7 @@ extension NWParameters {
         tcp.keepaliveIdle = 20
         tcp.keepaliveInterval = 5
         tcp.keepaliveCount = 3
+        tcp.connectionDropTime = 12
         return NWParameters(tls: nil, tcp: tcp)
     }
 }

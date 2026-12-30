@@ -453,6 +453,8 @@ final class SessionController {
         case .connected:
             if let backgroundedAt, Date().timeIntervalSince(backgroundedAt) > Self.staleAfterBackground {
                 forceReconnect()
+            } else {
+                session?.checkIsAlive() // iOS may have closed the connection while the app was away
             }
         default:
             break

@@ -83,6 +83,7 @@ struct RFBTCPParametersTests {
         #expect(tcp.keepaliveIdle == 20)
         #expect(tcp.keepaliveInterval == 5)
         #expect(tcp.keepaliveCount == 3)
+        #expect(tcp.connectionDropTime == 12, "keepalive says nothing while input waits to be acknowledged")
         #expect(tcp.keepaliveIdle + tcp.keepaliveInterval * tcp.keepaliveCount <= 40, "slowest detection is about 35 seconds")
     }
 

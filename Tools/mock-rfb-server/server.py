@@ -5,7 +5,7 @@ Serves an 800x600 test image with known content (four differently coloured corne
 and logs every mouse, key and clipboard event it receives to a JSON Lines file. On a mouse event it draws a square marker at
 the exact coordinates received, so an app screenshot shows right away where a touch landed on the "Mac screen".
 
-Usage:  server.py [--host 127.0.0.1] [--port 5959] [--log events.jsonl] [--send-cut-text TEXT] [--append-log] [--apple]
+Usage:  server.py [--host 127.0.0.1] [--port 5959] [--log events.jsonl] [--send-cut-text TEXT] [--append-log] [--apple] [--silent-after N]
 --apple: announces itself as `RFB 003.889` like `screensharingd` so the app treats it as a Mac (enabling Apple-specific features), and understands the
 Apple-specific messages the app may send: 8 (server-side scaling: logged only), 11 and 31 (clipboard: logged only), 23 (gestures, smooth scrolling: logged, decoded
 per docs/protocol-notes.md section 4h).
@@ -42,7 +42,8 @@ def build_test_pattern():
 
 
 class Session:
-    def __init__(self, reader, writer, log_path, cut_text=None, apple=False):
+    def __init__(self, reader, writer, log_path, cut_text=None, apple=False, silent_after=None):
+        self.silent_after = silent_after  # after this many mouse events: stay connected, read nothing, answer nothing
         self.apple = apple
         self.reader, self.writer, self.log_path, self.cut_text = reader, writer, log_path, cut_text
         self.frame = build_test_pattern()
@@ -191,6 +192,11 @@ class Session:
             elif kind == 5:  # PointerEvent
                 buttons, x, y = struct.unpack(">BHH", await self.read(5))
                 self.log(type="pointer", buttons=buttons, x=x, y=y)
+                if self.silent_after is not None:
+                    self.silent_after -= 1
+                    if self.silent_after <= 0:
+                        self.log(type="gone_silent")
+                        await asyncio.sleep(3600)
                 self.paint_marker(min(x, WIDTH - 1), min(y, HEIGHT - 1), buttons)
                 await self.flush_if_possible()
             elif kind == 6:  # ClientCutText
@@ -246,12 +252,16 @@ async def main():
     parser.add_argument("--send-cut-text", default=None)
     parser.add_argument("--apple", action="store_true", help="announces itself as screensharingd (RFB 003.889), understands messages 8/11/23/31")
     parser.add_argument("--append-log", action="store_true", help="keep the old log (so a reconnect after restarting the server is also visible)")
+    parser.add_argument("--silent-after", type=int, default=None, metavar="N",
+                        help="the FIRST client is ignored after N mouse events while its connection stays open: a Mac that hangs")
     args = parser.parse_args()
+    silent_after = [args.silent_after]
     if not args.append_log:
         open(args.log, "w").close()  # clear the old log
 
     async def handle(reader, writer):
-        session = Session(reader, writer, args.log, args.send_cut_text, apple=args.apple)
+        session = Session(reader, writer, args.log, args.send_cut_text, apple=args.apple, silent_after=silent_after[0])
+        silent_after[0] = None
         try:
             await session.serve()
         except (asyncio.IncompleteReadError, ConnectionError):

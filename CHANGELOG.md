@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fix: sometimes the pointer still moved in Screon but the Mac no longer followed until you reconnected by hand. The connection had died without a word: iOS keeps
+  repeating unanswered input for minutes. Screon now notices within about ten seconds that the Mac has stopped answering and reconnects by itself, also after a short
+  visit to another app.
 - **A look of its own.** Every screen of the iPhone, iPad and Mac app is drawn with Screon's own controls, icons, sheets, menus and animations
   (`Sources/DesignKit`); nothing uses the system's lists, buttons or symbols any more. Graphite, black and white, so the orb is the only thing with a colour; green, amber and red only for a state.
   A light and a dark theme to choose from. The orb looks exactly as before, on neutral black.

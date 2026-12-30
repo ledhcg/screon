@@ -65,6 +65,10 @@ public actor RFBSession {
     private let outbound = OutboundQueue()
     /// The task that writes `outbound` to the stream; `close()` lets it flush what is queued (key releases) before closing.
     private let writer: Task<Void, Never>
+    /// Notices a server that has gone silent under somebody who is controlling it.
+    private let liveness = LivenessTracker()
+    private var watch: Task<Void, Never>?
+    private let livenessTick: Duration
     /// ZRLE decompressor, created on first use then kept for the whole session because the zlib stream is continuous.
     private var zrleDecoder: ZRLEDecoder?
 
@@ -75,7 +79,7 @@ public actor RFBSession {
 
     public init(
         stream: any ByteStream, serverInfo: ServerInit, flavor: ServerFlavor = .standard, pipelinesUpdateRequests: Bool = false,
-        pixelFormat: PixelFormat = .bgra8888, securityType: RFBSecurityType? = nil
+        pixelFormat: PixelFormat = .bgra8888, securityType: RFBSecurityType? = nil, livenessTick: Duration = .seconds(1)
     ) throws {
         guard let layout = pixelFormat.supportedLayout else {
             throw RFBError.malformed("pixel format of \(pixelFormat.bitsPerPixel) bits is not supported")
@@ -84,6 +88,7 @@ public actor RFBSession {
         self.serverInfo = serverInfo
         self.flavor = flavor
         self.securityType = securityType
+        self.livenessTick = livenessTick
         self.pipelinesUpdateRequests = pipelinesUpdateRequests
         wireFormat = pixelFormat
         wireLayout = layout
@@ -113,6 +118,7 @@ public actor RFBSession {
     /// Use it for user actions (mouse, keys): keeps the order without creating a `Task` for each event.
     public nonisolated func post(_ messages: [ClientMessage]) {
         guard !messages.isEmpty else { return }
+        if messages.contains(where: \.isUserInput) { liveness.expectAnswer() }
         outbound.append(messages)
     }
 
@@ -127,6 +133,33 @@ public actor RFBSession {
         data.append(ClientMessage.setEncodings(encodings).wireBytes)
         data.append(ClientMessage.framebufferUpdateRequest(incremental: false, rect: framebuffer.bounds).wireBytes)
         try await stream.write(data)
+        startWatch()
+    }
+
+    // MARK: - Is the server still there?
+
+    /// Asks the server for a sign of life at the next tick, for example after the app was in the background.
+    public nonisolated func checkIsAlive() { liveness.expectAnswer(atOnce: true) }
+
+    private func startWatch() {
+        guard watch == nil else { return }
+        // Ticks are counted instead of time: while iOS suspends the app no tick passes, so a server is not blamed for that silence.
+        watch = Task { [weak self, liveness, outbound, stream, tick = livenessTick] in
+            while (try? await Task.sleep(for: tick)) != nil {
+                switch liveness.tick() {
+                case .nothing: continue
+                case .ask:
+                    guard self != nil else { return }
+                    // RFC 6143 7.5.3: a request that is not incremental is answered as soon as possible, whether anything changed or not.
+                    outbound.append([.framebufferUpdateRequest(incremental: false, rect: PixelRect(x: 0, y: 0, width: 1, height: 1))])
+                case .giveUp:
+                    // Ends the pending read, so the owner reconnects.
+                    outbound.close()
+                    await stream.close()
+                    return
+                }
+            }
+        }
     }
 
     /// Minimum spacing between two update requests, `nil` for unlimited (as fast as possible). The server sends only one update
@@ -186,7 +219,16 @@ public actor RFBSession {
 
     /// Reads exactly one message from the server and applies it.
     public func nextEvent() async throws -> ServerEvent {
-        switch try await stream.readUInt8() {
+        let type: UInt8
+        do {
+            type = try await stream.readUInt8()
+        } catch {
+            throw liveness.hasGivenUp ? RFBError.timedOut : error
+        }
+        // A large picture on a slow network can take long: once a message has begun the server is there, and TCP watches the rest.
+        liveness.messageBegan()
+        defer { liveness.messageEnded() }
+        switch type {
         case 0: return try await readFramebufferUpdate()
         case 1: return try await readColourMap()
         case 2: return .bell
@@ -356,6 +398,7 @@ public actor RFBSession {
     /// Closes the session. Messages already posted (typically key and button releases sent just before) still go out first, for at most
     /// `flushTimeout`, so the Mac is not left with a stuck modifier; a write that cannot finish is cut short by closing the stream.
     public func close() async {
+        watch?.cancel()
         outbound.close()
         let stream = self.stream
         let deadline = Task {
