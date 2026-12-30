@@ -308,6 +308,11 @@
 "In Screon on “%@”, choose Pair a device, then No camera?" = "Trong Screon trên “%@”, chọn Ghép đôi thiết bị rồi chọn Không có camera?";
 "In Screon on “%@”, choose Pair a device." = "Trong Screon trên “%@”, chọn Ghép đôi thiết bị.";
 "Mac pointer" = "Con trỏ của Mac";
+"Air pointer" = "Con trỏ không trung";
+"Pointer speed" = "Tốc độ con trỏ";
+"Slow" = "Chậm";
+"Normal" = "Vừa";
+"Fast" = "Nhanh";
 "Pointer style" = "Kiểu con trỏ";
 "Show Mac pointer" = "Hiện con trỏ của Mac";
 "Tailscale address" = "Địa chỉ Tailscale";

@@ -28,6 +28,7 @@ extension TouchMode {
         switch self {
         case .directTouch: "direct"
         case .trackpad: "trackpad"
+        case .air: "air"
         }
     }
 
@@ -35,6 +36,7 @@ extension TouchMode {
         switch storedValue {
         case "direct": self = .directTouch
         case "trackpad": self = .trackpad
+        case "air": self = .air
         default: return nil
         }
     }

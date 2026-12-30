@@ -60,6 +60,11 @@ public struct DeviceProfile: Equatable, Sendable {
         kind == .phone ? .trackpad : .directTouch
     }
 
+    /// Turning the device to move the pointer: only something held in one hand like a remote control.
+    public var supportsAirPointer: Bool {
+        kind == .phone
+    }
+
     /// The Sidecar-style sidebar on by default: only on an iPad (a Mac has a real keyboard with ⌘ ⌥ ⌃ ⇧; a phone is too narrow).
     public var showsSidebarByDefault: Bool {
         kind == .pad

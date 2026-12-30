@@ -30,8 +30,10 @@ final class SessionController {
     private(set) var securityWarning: String?
     /// The device the app runs on (phone, iPad, Mac, Vision Pro): decides the defaults below.
     let deviceProfile: DeviceProfile
-    /// Direct touch or trackpad. Persisted between launches; the default depends on the device (`DeviceProfile.defaultTouchMode`).
+    /// Direct touch, trackpad or air pointer. Persisted between launches; the default depends on the device (`DeviceProfile.defaultTouchMode`).
     private(set) var touchMode: TouchMode
+    /// How fast the air pointer moves. Persisted between launches.
+    private(set) var airSpeed: AirSpeed
     /// Trackpad mode: tap, then touch again and drag, to drag with the button held (taps click a moment later). Persisted.
     private(set) var tapToDrag: Bool
     /// The Mac screen slides along when the pointer nears an edge of what is visible (zoomed in, keyboard up). Persisted.
@@ -113,6 +115,7 @@ final class SessionController {
     static let pinchToMacKey = "pinchSendsToMac"
     static let pencilFingersKey = "pencilFingersOnlyScroll"
     static let touchModeKey = "touchMode"
+    static let airSpeedKey = "airSpeed"
     static let tapToDragKey = "tapToDrag"
     static let followPointerKey = "followPointerAtEdges"
 
@@ -131,6 +134,7 @@ final class SessionController {
     @ObservationIgnored private var session: RFBSession?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private weak var screenView: ScreonView?
+    @ObservationIgnored private let motionSource = AirMotion.source()
     /// The latest cursor image, because the server only sends it when the image changes: a view created later must still have it.
     @ObservationIgnored private var latestCursor: CursorImage?
 
@@ -151,6 +155,7 @@ final class SessionController {
         self.defaults = defaults
         deviceProfile = .current
         touchMode = defaults.string(forKey: Self.touchModeKey).flatMap(TouchMode.init(storedValue:)) ?? deviceProfile.defaultTouchMode
+        airSpeed = defaults.string(forKey: Self.airSpeedKey).flatMap(AirSpeed.init(rawValue:)) ?? .normal
         tapToDrag = defaults.object(forKey: Self.tapToDragKey) as? Bool ?? true
         followsPointerAtEdges = defaults.object(forKey: Self.followPointerKey) as? Bool ?? true
         qualityMode = defaults.string(forKey: Self.qualityModeKey).flatMap(QualityMode.init(rawValue:)) ?? .default
@@ -181,6 +186,8 @@ final class SessionController {
         }
         isStatsVisible = showsStatsByDefault
         #endif
+        // Settings moved here from another device, which can do more than this one.
+        if touchMode == .air, !supportsAirPointer { touchMode = deviceProfile.defaultTouchMode }
     }
 
     /// Attach the display view. If a frame already exists, show it immediately.
@@ -188,6 +195,8 @@ final class SessionController {
         screenView = view
         // User input goes through the session's ordered queue, so a "press" always reaches the Mac before its "release".
         view.onIntents = { [weak self] intents in self?.sendUserInput(intents) }
+        view.motionSource = supportsAirPointer ? motionSource : nil
+        view.airSensitivity = airSpeed.sensitivity
         view.touchPolicy = touchPolicy
         view.pinchSendsToMac = pinchSendsToMac && isAppleServer
         view.showsRemoteCursor = isRemoteCursorVisible
@@ -505,10 +514,13 @@ final class SessionController {
 
     // MARK: - UI controls
 
-    func toggleTouchMode() {
-        touchMode = touchMode == .directTouch ? .trackpad : .directTouch
-        defaults.set(touchMode.storedValue, forKey: Self.touchModeKey)
-        screenView?.touchPolicy = touchPolicy
+    /// The phone can be turned to move the pointer: it is held in one hand and has the sensors.
+    var supportsAirPointer: Bool { deviceProfile.supportsAirPointer && motionSource != nil }
+
+    func setAirSpeed(_ speed: AirSpeed) {
+        airSpeed = speed
+        defaults.set(speed.rawValue, forKey: Self.airSpeedKey)
+        screenView?.airSensitivity = speed.sensitivity
     }
 
     func setTapToDrag(_ enabled: Bool) {
@@ -712,8 +724,11 @@ final class SessionController {
     }
 
     func setTouchMode(_ mode: TouchMode) {
-        guard mode != touchMode else { return }
-        toggleTouchMode()
+        guard mode != touchMode, mode != .air || supportsAirPointer else { return }
+        screenView?.releaseAllInput() // a drag begun in one mode must not go on in another
+        touchMode = mode
+        defaults.set(mode.storedValue, forKey: Self.touchModeKey)
+        screenView?.touchPolicy = touchPolicy
     }
 
     // MARK: - Receive loop

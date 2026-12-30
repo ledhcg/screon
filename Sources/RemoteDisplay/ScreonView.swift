@@ -30,10 +30,14 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     private var repeatTask: Task<Void, Never>?
     private var scheduledRepeat: RepeatingKey?
 
-    /// How gestures are interpreted. Change `mode` to switch between direct touch and trackpad.
+    /// How gestures are interpreted. Change `mode` to switch between direct touch, trackpad and air pointer.
     public var touchPolicy: TouchPolicy {
         get { touchMapper.policy }
-        set { touchMapper.policy = newValue }
+        set {
+            let old = touchMapper.policy.mode
+            touchMapper.policy = newValue
+            if newValue.mode != old { updateAirPointer() }
+        }
     }
 
     /// Mode for placing the Mac screen on the device. Native pixels need the number of pixels per point of the **screen currently showing the view**, so
@@ -119,6 +123,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
         pan.minimumNumberOfTouches = 1
         pan.maximumNumberOfTouches = 1
+        fingerRecognizers = [longPress, pan]
         pan.require(toFail: longPress) // long press first means drag and drop; moving right away means a plain drag
 
         twoFingerPanRecognizer = UIPanGestureRecognizer(target: self, action: #selector(handleTwoFingerPan(_:)))
@@ -128,9 +133,15 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         pinchRecognizer = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
         rotationRecognizer = UIRotationGestureRecognizer(target: self, action: #selector(handleRotation(_:)))
 
+        // Air pointer: a finger that rests aims, a shorter touch is a tap (`updateAirPointer` turns this on in place of long press and pan).
+        aimRecognizer = UILongPressGestureRecognizer(target: self, action: #selector(handleAim(_:)))
+        aimRecognizer.minimumPressDuration = 0.15
+        aimRecognizer.allowableMovement = .greatestFiniteMagnitude
+        aimRecognizer.isEnabled = false
+
         // Finger gestures accept fingers only: the pencil and mouse have their own recognizers below, with different semantics (absolute, immediate).
         let fingers = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-        for recognizer in [tap, twoFingerTap, longPress, pan, twoFingerPanRecognizer!, pinchRecognizer!, rotationRecognizer!] {
+        for recognizer in [tap, twoFingerTap, longPress, pan, aimRecognizer!, twoFingerPanRecognizer!, pinchRecognizer!, rotationRecognizer!] {
             recognizer.allowedTouchTypes = fingers
             recognizer.delegate = self
             addGestureRecognizer(recognizer)
@@ -381,7 +392,10 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     /// `false` in view-only mode: gestures do not control the Mac and the drawn cursor does not move (previously it still followed the finger,
     /// to where the Mac's real cursor never went). Dragging still pans the viewport when zoomed in, and pinching still zooms.
     public var acceptsRemoteInput = true {
-        didSet { if !acceptsRemoteInput, oldValue { releaseAllInput() } }
+        didSet {
+            if !acceptsRemoteInput, oldValue { releaseAllInput() }
+            updateAirPointer()
+        }
     }
 
     private func dispatch(_ event: TouchEvent) {
@@ -416,9 +430,9 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
             let release = modifierKeys.actionCompleted()
             if !release.isEmpty { onIntents?(release) }
         }
-        // Trackpad mode moves the pointer relatively, so it can walk off the visible part: slide the Mac screen along with it.
+        // Trackpad and air mode move the pointer relatively, so it can walk off the visible part: slide the Mac screen along.
         // (Direct touch keeps the pointer under the finger; there the edge scrolling of `stepEdgeScroll` takes over during a drag.)
-        if touchPolicy.mode == .trackpad { revealPointer() }
+        if touchPolicy.mode.isRelative { revealPointer() }
     }
 
     // MARK: - Following the pointer
@@ -628,7 +642,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
     private var fingerTouches: Set<ObjectIdentifier> = []
 
     private var usesTapDrag: Bool {
-        tapToDrag && touchPolicy.mode == .trackpad && acceptsRemoteInput && !limitsFingers && !touchMapper.isDragLocked
+        tapToDrag && touchPolicy.mode.isRelative && acceptsRemoteInput && !limitsFingers && !touchMapper.isDragLocked
     }
 
     private func sendClicks(_ points: [CGPoint]) {
@@ -670,6 +684,92 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         for touch in touches { fingerTouches.remove(ObjectIdentifier(touch)) }
         // Give the tap recognizer a moment to report the lift first (it turns an armed touch into a double click).
         if fingerTouches.isEmpty, tapDrag.isBusy, tapDrag.deadline == nil { scheduleTapDragExpiry(after: 0.08) }
+    }
+
+    // MARK: Air pointer
+
+    /// Where the readings come from. Set by the app, because a device without the sensors has none. `nil`: the air touch mode moves nothing.
+    public var motionSource: (any MotionSource)? {
+        didSet {
+            oldValue?.stop()
+            updateAirPointer()
+        }
+    }
+
+    public var airSensitivity: Double {
+        get { airPointer.sensitivity }
+        set { airPointer.sensitivity = newValue }
+    }
+
+    private var airPointer = AirPointer()
+    private var aimRecognizer: UILongPressGestureRecognizer!
+    /// Long press and pan: what one finger does in the other modes.
+    private var fingerRecognizers: [UIGestureRecognizer] = []
+    private var isAiming = false
+    private var isAirDragging = false
+    private var lastReading: Double?
+
+    /// Runs the sensors only in air mode, on screen and with control; and gives the resting finger its meaning for the mode.
+    private func updateAirPointer() {
+        guard aimRecognizer != nil else { return }
+        let isAir = touchPolicy.mode == .air
+        aimRecognizer.isEnabled = isAir
+        for recognizer in fingerRecognizers { recognizer.isEnabled = !isAir }
+        if isAir, acceptsRemoteInput, window != nil {
+            motionSource?.start { [weak self] in self?.airReading($0) }
+        } else {
+            isAiming = false
+            isAirDragging = false // the button itself is released by `releaseAllInput`
+            motionSource?.stop()
+        }
+    }
+
+    @objc private func handleAim(_ recognizer: UILongPressGestureRecognizer) {
+        switch recognizer.state {
+        case .began:
+            guard acceptsRemoteInput else { return }
+            airPointer.reset()
+            airPointer.screenRight = Self.screenRight(for: window?.windowScene?.interfaceOrientation ?? .portrait)
+            lastReading = nil
+            isAiming = true
+            // Tap, then rest the finger: carry what is under the pointer.
+            if let start = tapDrag.dragBegan() {
+                isAirDragging = true
+                dispatch(.longPress(start, .began))
+            } else {
+                flushTapDrag()
+            }
+        case .changed:
+            break
+        default:
+            isAiming = false
+            guard isAirDragging else { return }
+            isAirDragging = false
+            _ = tapDrag.dragEnded()
+            dispatch(.longPress(recognizer.location(in: self), .ended))
+        }
+    }
+
+    private func airReading(_ reading: MotionReading) {
+        guard isAiming else { return }
+        let dt = lastReading.map { reading.time - $0 } ?? 0
+        lastReading = reading.time
+        let movement = airPointer.delta(rotation: reading.rotation, gravity: reading.gravity, dt: dt)
+        // Two fingers scroll, zoom or rotate at the pointer: it stays where it is.
+        let twoFinger: [UIGestureRecognizer] = [twoFingerPanRecognizer, pinchRecognizer, rotationRecognizer]
+        let isBusy = twoFinger.contains { $0.state == .began || $0.state == .changed }
+        guard !isBusy, movement != .zero else { return }
+        dispatch(.airMove(CGPoint(x: movement.x, y: movement.y)))
+    }
+
+    /// The right edge of the picture in the axes of the device (x to the right and y up when held upright in portrait).
+    static func screenRight(for orientation: UIInterfaceOrientation) -> SIMD3<Double> {
+        switch orientation {
+        case .landscapeRight: SIMD3(0, -1, 0) // the top of the device is on the left
+        case .landscapeLeft: SIMD3(0, 1, 0)
+        case .portraitUpsideDown: SIMD3(-1, 0, 0)
+        default: SIMD3(1, 0, 0)
+        }
     }
 
     // MARK: Drag lock ("click to drag")
@@ -908,6 +1008,9 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         if gesture === hoverRecognizer || other === hoverRecognizer { return true }
         // Pinch, rotate and two-finger drag work together (when sending to the Mac, scrolling pauses during pinch/rotate: see `handleTwoFingerPan`).
         let twoFinger: [UIGestureRecognizer?] = [pinchRecognizer, rotationRecognizer, twoFingerPanRecognizer]
+        // A second finger scrolls or zooms while the first still rests; the pointer waits meanwhile (`airReading`).
+        if gesture === aimRecognizer { return twoFinger.contains { $0 === other } }
+        if other === aimRecognizer { return twoFinger.contains { $0 === gesture } }
         return twoFinger.contains { $0 === gesture } && twoFinger.contains { $0 === other }
     }
 
@@ -921,6 +1024,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         super.didMoveToWindow()
         if window != nil { startDisplayLink() } else { stopDisplayLink() }
         if window != nil, displayMode == .native { applyDisplayMode() } // the pixel scale of the screen just entered
+        updateAirPointer()
         if window != nil { _ = becomeFirstResponder() } // must be first responder to receive hardware keys
     }
 

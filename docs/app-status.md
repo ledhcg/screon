@@ -636,3 +636,9 @@ code on a wide-gamut or 120 Hz display. The software camera is a model, not a me
 
 Not yet verified: the new look on a real iPhone or iPad, and on a real Mac beyond the Overview page; VoiceOver, Increase Contrast and Reduce Motion on a device; Vietnamese in the iOS app (it ships in English only);
 the opening of the scanner with a real camera; the menu bar panel of the real Mac app and its idle cost.
+
+## Air pointer (2026-12-30)
+
+- Logic tests cover direction lying flat, upright, leaning and in landscape, trembling, stopping, bad readings, dragging and the drag lock.
+- `run_air_test.sh` passed on an iPhone 17 Pro simulator (iOS 27.0) with made-up motion against the mock server: aim, click in place, drag, drop.
+- Not checked: a real iPhone (the simulator has no motion sensors), how the speeds feel, landscape on a device, the settings sheet by eye, VoiceOver.
