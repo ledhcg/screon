@@ -91,6 +91,7 @@ private struct SidebarPress: ButtonStyle {
         configuration.label
             .background((isHovered || configuration.isPressed) && !isSelected ? Paint.hovered.color : .clear, in: .rounded(Metrics.Radius.control - 2))
             .onHover { isHovered = $0 }
+            .environment(\.iconPressed, configuration.isPressed)
             .pressHaptic(configuration.isPressed)
     }
 }
@@ -133,6 +134,7 @@ private struct ShortcutPress: ButtonStyle {
             .background(configuration.isPressed ? Paint.pressed.color : isHovered ? Paint.raised.color : .clear, in: .rounded(Metrics.Radius.small))
             .overlay { RoundedRectangle.rounded(Metrics.Radius.small).strokeBorder(Paint.focus.color, lineWidth: isFocused ? 2 : 0) }
             .onHover { isHovered = $0 }
+            .environment(\.iconPressed, configuration.isPressed)
             .pressHaptic(configuration.isPressed)
     }
 }

@@ -12,6 +12,11 @@ public enum Motion {
     public static let delight = Animation.spring(duration: 0.32, bounce: 0.16)
     public static let fade = Animation.easeOut(duration: 0.15)
 
+    /// One press cycle, including the return to rest.
+    static func iconCycle(reduce: Bool) -> LinearKeyframe<Double> {
+        LinearKeyframe(1, duration: reduce ? 0.15 : 0.42, timingCurve: reduce ? .easeOut : .linear)
+    }
+
     public static func when(_ reduce: Bool, _ animation: Animation) -> Animation { reduce ? fade : animation }
 }
 
