@@ -68,7 +68,12 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
 
     private var pinchRecognizer: UIPinchGestureRecognizer!
     private var twoFingerPanRecognizer: UIPanGestureRecognizer!
+    private var threeFingerPanRecognizer: UIPanGestureRecognizer!
+    private var threeFingerSwipe = ThreeFingerSwipe()
     private let emptyInputView = UIView(frame: .zero) // set as `inputView` to hide the on-screen keyboard while still receiving hardware keys
+
+    /// Three-finger swipes send macOS Mission Control / App Windows / Spaces shortcuts.
+    public var threeFingerSwipesEnabled = false
 
     public override init(frame: CGRect, device: MTLDevice?) {
         super.init(frame: frame, device: device ?? MTLCreateSystemDefaultDevice())
@@ -125,12 +130,16 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         twoFingerPanRecognizer.minimumNumberOfTouches = 2
         twoFingerPanRecognizer.maximumNumberOfTouches = 2
 
+        threeFingerPanRecognizer = UIPanGestureRecognizer(target: self, action: #selector(handleThreeFingerPan(_:)))
+        threeFingerPanRecognizer.minimumNumberOfTouches = 3
+        threeFingerPanRecognizer.maximumNumberOfTouches = 3
+
         pinchRecognizer = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
         rotationRecognizer = UIRotationGestureRecognizer(target: self, action: #selector(handleRotation(_:)))
 
         // Finger gestures accept fingers only: the pencil and mouse have their own recognizers below, with different semantics (absolute, immediate).
         let fingers = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-        for recognizer in [tap, twoFingerTap, longPress, pan, twoFingerPanRecognizer!, pinchRecognizer!, rotationRecognizer!] {
+        for recognizer in [tap, twoFingerTap, longPress, pan, twoFingerPanRecognizer!, threeFingerPanRecognizer!, pinchRecognizer!, rotationRecognizer!] {
             recognizer.allowedTouchTypes = fingers
             recognizer.delegate = self
             addGestureRecognizer(recognizer)
@@ -779,6 +788,41 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         dispatch(.secondaryClickAtPointer)
     }
 
+    /// Holds a mouse button from an external control (for example the iPad thumb pad) so the other hand or Apple Pencil can point and drag.
+    public func externalMouseButtonDown(_ button: PointerButtons) {
+        guard acceptsRemoteInput else { return }
+        flushTapDrag()
+        sendPointer(touchMapper.externalButtonDown(button, in: geometry))
+    }
+
+    /// Releases a mouse button previously held via `externalMouseButtonDown(_:)`.
+    public func externalMouseButtonUp(_ button: PointerButtons) {
+        sendPointer(touchMapper.externalButtonUp(button))
+    }
+
+    /// Current remote screen dimensions in pixels, for Console Mode pointer clamping.
+    public var remoteScreenSize: CGSize { geometry.remoteSize }
+
+    /// Current remote pointer position if known, for Console Mode synchronization.
+    public var currentRemotePointer: RemotePoint? {
+        touchMapper.hasPointer ? RemotePoint(x: Double(touchMapper.pointer.x), y: Double(touchMapper.pointer.y)) : nil
+    }
+
+    @objc private func handleThreeFingerPan(_ recognizer: UIPanGestureRecognizer) {
+        guard acceptsRemoteInput, threeFingerSwipesEnabled else { return }
+        switch recognizer.state {
+        case .began:
+            stopMomentum()
+            flushTapDrag()
+            threeFingerSwipe.began()
+        case .changed:
+            let intents = threeFingerSwipe.changed(translation: recognizer.translation(in: self))
+            if !intents.isEmpty { onIntents?(intents) }
+        default:
+            threeFingerSwipe.ended()
+        }
+    }
+
     @objc private func handleTwoFingerPan(_ recognizer: UIPanGestureRecognizer) {
         let translation = recognizer.translation(in: self)
         recognizer.setTranslation(.zero, in: self)
@@ -895,6 +939,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         // Multi-finger gestures are not blocked: a stray finger resting on the toolbar should not break the whole gesture.
         // (The XCUITest `twoFingerTap()` places two fingers almost a full screen height apart, and one lands on the toolbar.)
         let isMultiTouch = gestureRecognizer === pinchRecognizer || gestureRecognizer === twoFingerPanRecognizer
+            || gestureRecognizer === threeFingerPanRecognizer
             || gestureRecognizer === rotationRecognizer
             || ((gestureRecognizer as? UITapGestureRecognizer)?.numberOfTouchesRequired ?? 1) > 1
         if isMultiTouch { return true }
@@ -1069,6 +1114,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         tapDrag.reset()
         tapDragTask?.cancel()
         edgeDrag = nil
+        threeFingerSwipe.ended()
         let messages = keyboard.releaseAll() + keyHold.releaseAll() + modifierKeys.releaseAll() + touchMapper.releaseAll()
         updateKeyRepeat()
         if !messages.isEmpty { onIntents?(messages) }

@@ -312,3 +312,35 @@
 "Show Mac pointer" = "Hiện con trỏ của Mac";
 "Tailscale address" = "Địa chỉ Tailscale";
 "No computers yet" = "Chưa có máy tính nào";
+
+/* iPad controls & Console mode */
+"Console" = "Tay cầm";
+"Console mode" = "Chế độ tay cầm";
+"Console settings" = "Cài đặt tay cầm";
+"Exit console mode" = "Thoát chế độ tay cầm";
+"Game controller" = "Tay cầm chơi game";
+"Preset" = "Cấu hình sẵn";
+"Layout" = "Bố cục";
+"Buttons" = "Nút bấm";
+"Reset preset" = "Đặt lại cấu hình";
+"WASD + Mouse" = "WASD + Chuột";
+"Arrow keys" = "Phím mũi tên";
+"Desktop pointer" = "Con trỏ màn hình";
+"Right pad" = "Vùng phải";
+"Thumbstick" = "Cần điều khiển";
+"Look pad" = "Bàn xoay góc nhìn";
+"Look" = "Nhìn";
+"Left stick" = "Cần trái";
+"Right stick" = "Cần phải";
+"D-pad" = "Phím điều hướng";
+"Sensitivity" = "Độ nhạy";
+"Dead zone" = "Vùng chết";
+"Left-handed" = "Thuận tay trái";
+"Control size" = "Cỡ nút điều khiển";
+"Edge inset" = "Lề ngang";
+"Vertical offset" = "Độ cao";
+"Decrease" = "Giảm";
+"Increase" = "Tăng";
+"Hold left mouse button" = "Giữ chuột trái";
+"Hold right mouse button" = "Giữ chuột phải";
+"Three-finger swipes" = "Vuốt ba ngón";

@@ -9,6 +9,7 @@ struct SessionSettingsView: View {
     let controller: SessionController
     /// A narrow window has no room for the sidebar.
     let hasSidebar: Bool
+    var onOpenConsoleSettings: (() -> Void)?
     let onClose: () -> Void
 
     private enum Part: Hashable { case control, picture, gestures, clipboard }
@@ -36,7 +37,7 @@ struct SessionSettingsView: View {
     /// Gestures of a Mac and of a Pencil: a computer without either has none to set.
     private var parts: [Option<Part>] {
         var parts = [Option(Part.control, "Control"), Option(.picture, "Picture")]
-        if controller.isAppleServer || controller.deviceProfile.supportsPencil { parts.append(Option(.gestures, "Gestures")) }
+        if controller.isAppleServer || controller.deviceProfile.supportsPencil || hasSidebar { parts.append(Option(.gestures, "Gestures")) }
         return parts + [Option(.clipboard, "Clipboard")]
     }
 
@@ -60,6 +61,14 @@ struct SessionSettingsView: View {
                     options: [
                         Option(.leading, "Left", icon: .sidebarLeft), Option(.trailing, "Right", icon: .sidebarRight), Option(.hidden, "Hidden", icon: .sidebarOff),
                     ])
+            }
+            if !controller.isViewOnly {
+                SwitchRow(
+                    "Console mode", icon: .gamepad,
+                    isOn: Binding(get: { controller.console.isConsoleModeActive }, set: { controller.console.setConsoleModeActive($0) }))
+                if let onOpenConsoleSettings {
+                    ActionRow("Console settings", icon: .sliders, action: onOpenConsoleSettings)
+                }
             }
         }
     }
@@ -97,6 +106,11 @@ struct SessionSettingsView: View {
                 ChoiceRow(
                     "Pinch and rotate", icon: .pinch, selection: Binding(get: { controller.pinchSendsToMac }, set: { controller.setPinchSendsToMac($0) }),
                     options: [Option(false, "Zoom here"), Option(true, "Send to Mac")])
+            }
+            if hasSidebar || controller.deviceProfile.supportsPencil {
+                SwitchRow(
+                    "Three-finger swipes", icon: .spaces,
+                    isOn: Binding(get: { controller.threeFingerSwipes }, set: { controller.setThreeFingerSwipes($0) }))
             }
             if controller.deviceProfile.supportsPencil {
                 ChoiceRow(
