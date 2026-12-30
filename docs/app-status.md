@@ -654,3 +654,9 @@ the opening of the scanner with a real camera; the menu bar panel of the real Ma
 
 Not yet verified: **the driver installed on a real Mac** (it needs a Developer ID build and an administrator), sound from a real iPhone or iPad to a real app, how long the delay is,
 a headset as the input, a call that interrupts the microphone, and use over Tailscale.
+
+## Apple Watch as an air mouse (2026-12-30)
+
+- Logic tests (`MotionKitTests`): direction on either arm, a rolled wrist, an arm that hangs down, twists out and in, movements that are not twists, messages there and back, bad messages.
+- The Watch app builds and is embedded in the iPhone app.
+- Not checked: **a real Watch** (the simulator has no motion sensors), the delay of WatchConnectivity, how twists feel, battery. The microphone of the Watch is not used.

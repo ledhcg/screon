@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import MotionKit
 import RFBKit
 
 /// How to convert coordinates between the viewport and the remote screen. `ViewportGeometry` (in RemoteDisplay) conforms to this protocol,
@@ -104,6 +105,10 @@ public enum TouchEvent: Sendable, Equatable {
     case scroll(location: CGPoint, translation: CGPoint, GesturePhase)
     /// Right click at the current pointer position (double tap on Apple Pencil).
     case secondaryClickAtPointer
+    /// Left click at the current pointer position (Apple Watch).
+    case primaryClickAtPointer
+    /// Scrolls at the current pointer position by this many points, positive when the content moves down (Digital Crown).
+    case scrollAtPointer(Double)
     /// The phone was turned while aiming (`TouchMode.air`): pointer movement in pixels on a screen `AirPointer.referenceWidth` wide.
     case airMove(CGPoint)
     /// Pinch sent to the Mac (message 23 type 3): `scaleDelta` is the scale change since the last step (0.05 = zoom in another 5%).
@@ -148,6 +153,8 @@ public struct TouchMapper: Sendable {
     private var appleScrollRemainder = CGPoint.zero
     /// Parts of a pixel not sent yet: a hand that turns slowly moves less than one pixel per reading.
     private var airRemainder = CGPoint.zero
+    private var crownRemainder = 0.0
+    private static let pointsPerCrownLine = 12.0
 
     static let leftButton = PointerButtons.left
     static let rightButton = PointerButtons.right
@@ -227,6 +234,20 @@ public struct TouchMapper: Sendable {
             guard hasPointer else { return output }
             output.intents += click(Self.rightButton, at: pointer)
 
+        case .primaryClickAtPointer:
+            guard hasPointer else { return output }
+            output.intents += click(Self.leftButton, at: pointer)
+
+        case .scrollAtPointer(let distance):
+            guard hasPointer, distance.isFinite else { return output }
+            crownRemainder = min(max(crownRemainder + distance / Self.pointsPerCrownLine, -100), 100)
+            let lines = crownRemainder.rounded(.towardZero)
+            guard lines != 0 else { return output }
+            crownRemainder -= lines
+            output.intents.append(.scroll(
+                at: RemotePoint(x: Double(pointer.x), y: Double(pointer.y)), buttons: buttons, dx: 0, dy: lines,
+                phase: .none, momentumPhase: .none, isContinuous: false))
+
         case .airMove(let movement):
             output.intents += airMove(movement, in: space)
 
@@ -241,7 +262,7 @@ public struct TouchMapper: Sendable {
 
     /// Releases every held button (when a gesture is cancelled, on backgrounding, on disconnect) so the Mac is not left with a stuck mouse button.
     public mutating func releaseAll() -> [InputIntent] {
-        defer { buttons = []; isDragging = false; isDragLocked = false; lastLocation = nil; scrollAccumulator = .zero; airRemainder = .zero }
+        defer { buttons = []; isDragging = false; isDragLocked = false; lastLocation = nil; scrollAccumulator = .zero; airRemainder = .zero; crownRemainder = 0 }
         guard !buttons.isEmpty else { return [] }
         return [.pointer(at: RemotePoint(x: Double(pointer.x), y: Double(pointer.y)), buttons: [], modifiers: nil)]
     }

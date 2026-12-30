@@ -1,6 +1,7 @@
 import ConnectionKit
 import Foundation
 import InputKit
+import MotionKit
 import Network
 import Observation
 import RFBKit
@@ -25,7 +26,9 @@ final class SessionController {
         case failed(String)
     }
 
-    private(set) var state: State = .idle
+    private(set) var state: State = .idle {
+        didSet { updateWatch() }
+    }
     /// Security warning for the current session (weak VNC password, no authentication), shown for the whole session.
     private(set) var securityWarning: String?
     /// The device the app runs on (phone, iPad, Mac, Vision Pro): decides the defaults below.
@@ -320,6 +323,7 @@ final class SessionController {
     /// Without resetting, the toolbar buttons would show "on" while the new view has not followed.
     private func resetSessionControls() {
         isViewOnly = false
+        updateWatch()
         isStatsVisible = showsStatsByDefault
         streamStats = nil
         isRemoteCursorVisible = true
@@ -533,6 +537,16 @@ final class SessionController {
         microphone.start(publicKey: publicKey, name: name)
     }
 
+    // MARK: Apple Watch
+
+    /// Input from the Watch, as an air mouse for the session on this iPhone.
+    func receive(_ message: WatchMessage) { screenView?.receive(message) }
+
+    private func updateWatch() {
+        let isLive = if case .connected = state { !isViewOnly } else { false }
+        WatchRemote.shared.update(self, isLive: isLive)
+    }
+
     func setAirSpeed(_ speed: AirSpeed) {
         airSpeed = speed
         defaults.set(speed.rawValue, forKey: Self.airSpeedKey)
@@ -652,6 +666,7 @@ final class SessionController {
             isKeyBarVisible = false
         }
         isViewOnly = viewOnly
+        updateWatch()
         screenView?.acceptsRemoteInput = !viewOnly
     }
 

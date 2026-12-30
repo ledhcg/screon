@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-/// Turns the rotation of a phone held in the hand into pointer movement ("air mouse"). Pure: readings and time are passed in.
+/// Turns the rotation of a phone held in the hand, or of a Watch on the arm, into pointer movement ("air mouse"). Pure: readings and time are passed in.
 ///
 /// Turning is measured around the vertical and tipping around the screen's right edge laid level, both found from gravity. So the pointer
 /// goes where the hand goes whether the phone points forward like a remote control or stands upright, and when it leans to one side.
@@ -11,6 +11,12 @@ public struct AirPointer: Sendable {
     public var sensitivity = 1.0
     /// The direction of the screen's right edge in the axes of the device: x in portrait, y or -y in landscape.
     public var screenRight = SIMD3<Double>(1, 0, 0)
+
+    /// On the wrist: the direction of the hand in the axes of the Watch, x or -x. The level right edge then follows from it, because a wrist rolls
+    /// freely around the forearm. `nil` for something held like a phone.
+    public var forward: SIMD3<Double>?
+    /// The arm hangs down, so it is not pointing at anything. Begins at about 58 degrees and ends at 44, to not flicker at the edge.
+    public private(set) var isPointingDown = false
 
     /// Pixels per radian on a screen `referenceWidth` pixels wide.
     static let pixelsPerRadian = 1600.0
@@ -29,6 +35,7 @@ public struct AirPointer: Sendable {
     public mutating func reset() {
         filtered = .zero
         levelRight = nil
+        isPointingDown = false
     }
 
     /// - Parameters:
@@ -41,8 +48,9 @@ public struct AirPointer: Sendable {
         guard inputs.allSatisfy(\.isFinite), simd_length(gravity) > 0.1, dt > 0 else { return .zero }
         let dt = min(dt, Self.longestStep)
         let up = -simd_normalize(gravity)
-        // Lying on its side the phone has no level right edge: keep the last one.
-        let level = screenRight - up * simd_dot(screenRight, up)
+        if let forward { isPointingDown = -simd_dot(up, forward) > (isPointingDown ? 0.7 : 0.85) }
+        // Lying on its side the phone has no level right edge, and neither has an arm that points straight up or down: keep the last one.
+        let level = forward.map { simd_cross($0, up) } ?? screenRight - up * simd_dot(screenRight, up)
         if simd_length(level) > 0.25 { levelRight = simd_normalize(level) }
         guard let right = levelRight else { return .zero }
 

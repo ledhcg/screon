@@ -30,7 +30,7 @@ Run it with the mock server: `Tools/mock-rfb-server/run_input_test.sh <simulator
 ## App: release (TestFlight)
 
 1. Run the `verify` skill. Bump `CURRENT_PROJECT_VERSION` (and `MARKETING_VERSION` for a new version) in `App/project.yml`;
-   App Store Connect rejects a build number it has already seen.
+   App Store Connect rejects a build number it has already seen. The target `ScreonWatch` needs the same two numbers.
 2. Archive, then export with upload:
 ```bash
 V=<marketing>-<build>

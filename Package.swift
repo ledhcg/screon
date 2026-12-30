@@ -4,13 +4,14 @@ import PackageDescription
 let package = Package(
     name: "Screon",
     defaultLocalization: "en",
-    platforms: [.macOS(.v15), .iOS(.v18)],
+    platforms: [.macOS(.v15), .iOS(.v18), .watchOS(.v11)],
     products: [
         .library(name: "RFBCrypto", targets: ["RFBCrypto"]),
         .library(name: "RFBKit", targets: ["RFBKit"]),
         .library(name: "RemoteDisplay", targets: ["RemoteDisplay"]),
         .library(name: "InputKit", targets: ["InputKit"]),
         .library(name: "MicKit", targets: ["MicKit"]),
+        .library(name: "MotionKit", targets: ["MotionKit"]),
         .library(name: "ConnectionKit", targets: ["ConnectionKit"]),
         .library(name: "SessionKit", targets: ["SessionKit"]),
         .library(name: "Localization", targets: ["Localization"]),
@@ -39,14 +40,16 @@ let package = Package(
             swiftSettings: [.unsafeFlags(["-O"], .when(configuration: .debug))]
         ),
         .target(
-            name: "RemoteDisplay", dependencies: ["RFBKit", "InputKit", "Localization"],
+            name: "RemoteDisplay", dependencies: ["RFBKit", "InputKit", "MotionKit", "Localization"],
             resources: [.process("Resources")],
             swiftSettings: [.unsafeFlags(["-O"], .when(configuration: .debug))] // GPU upload, cursor drawing: same hot path
         ),
         // Localized UI string lookup: English is the source (the key string itself), Vietnamese lives in Resources/vi.lproj.
         .target(name: "Localization"),
+        // Pointing by moving a phone or a wrist, and what the Watch tells the iPhone. Pure; the only package the Watch app uses.
+        .target(name: "MotionKit"),
         .target(
-            name: "InputKit", dependencies: ["RFBKit", "Localization"],
+            name: "InputKit", dependencies: ["RFBKit", "Localization", "MotionKit"],
             resources: [.process("Resources")]
         ),
         .target(name: "ConnectionKit", dependencies: ["Localization"], resources: [.process("Resources")]),
@@ -102,10 +105,11 @@ let package = Package(
         .testTarget(name: "DesignKitTests", dependencies: ["DesignKit"]),
         .testTarget(name: "PairingKitTests", dependencies: ["PairingKit", "RFBCrypto"]),
         .testTarget(name: "LinkKitTests", dependencies: ["LinkKit", "PairingKit", "OpticalLink", "RFBKit"]),
+        .testTarget(name: "MotionKitTests", dependencies: ["MotionKit"]),
         .testTarget(name: "MicKitTests", dependencies: ["MicKit", "CMicAudio", "RFBKit"]),
         .testTarget(name: "RFBKitTests", dependencies: ["RFBKit", "RFBCrypto"]),
         .testTarget(name: "RemoteDisplayTests", dependencies: ["RemoteDisplay", "RFBKit", "Localization"]),
-        .testTarget(name: "InputKitTests", dependencies: ["InputKit", "RFBKit", "Localization"]),
+        .testTarget(name: "InputKitTests", dependencies: ["InputKit", "RFBKit", "Localization", "MotionKit"]),
         .testTarget(name: "SessionKitTests", dependencies: ["SessionKit", "ConnectionKit", "RFBKit", "InputKit", "CZlib", "Localization"]),
         .testTarget(name: "ConnectionKitTests", dependencies: ["ConnectionKit", "RFBKit", "Localization"]),
         .testTarget(name: "LinkProtocolTests", dependencies: ["LinkProtocol"]),

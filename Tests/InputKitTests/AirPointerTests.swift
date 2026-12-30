@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import MotionKit
 import simd
 import Testing
 @testable import InputKit
@@ -141,5 +142,17 @@ struct TouchAirTests {
         _ = mapper.beginDragLock(in: Screen())
         let output = mapper.handle(.airMove(CGPoint(x: 5, y: 5)), in: Screen(), isZoomed: false)
         #expect(output.intents == [.pointer(at: RemotePoint(x: 105, y: 105), buttons: .left, modifiers: nil)])
+    }
+
+    @Test func theWatchClicksAndScrollsAtThePointer() {
+        var mapper = mapper()
+        #expect(mapper.handle(.primaryClickAtPointer, in: Screen(), isZoomed: false).intents.count == 3)
+        #expect(mapper.handle(.scrollAtPointer(8), in: Screen(), isZoomed: false).intents.isEmpty)
+        let output = mapper.handle(.scrollAtPointer(8), in: Screen(), isZoomed: false)
+        #expect(output.intents == [.scroll(
+            at: RemotePoint(x: 100, y: 100), buttons: [], dx: 0, dy: 1, phase: .none, momentumPhase: .none, isContinuous: false)])
+        #expect(mapper.handle(.scrollAtPointer(.nan), in: Screen(), isZoomed: false).intents.isEmpty)
+        var unknown = self.mapper(at: nil)
+        #expect(unknown.handle(.primaryClickAtPointer, in: Screen(), isZoomed: false).intents.isEmpty)
     }
 }

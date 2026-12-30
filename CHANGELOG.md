@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Apple Watch as an air mouse.** While a Mac is open in Screon on the iPhone, move your arm to move the pointer. Tap the Watch or twist the wrist outward to click, twist
+  inward to right-click, hold to drag, turn the crown to scroll. Letting the arm hang pauses it.
 - **The iPhone and iPad as a microphone for the Mac.** Turn it on in the options of a session with a paired Mac, and every app on the Mac can choose "Screon" as its
   microphone. Sound travels inside the encrypted link and only while Screon is on screen. The Mac app installs the virtual microphone once, on its Permissions page, with an
   administrator's approval, and removes it again.

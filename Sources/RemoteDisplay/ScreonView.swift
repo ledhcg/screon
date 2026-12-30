@@ -1,6 +1,7 @@
 #if canImport(UIKit)
 import InputKit
 import MetalKit
+import MotionKit
 import RFBKit
 import UIKit
 
@@ -769,6 +770,26 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         case .landscapeLeft: SIMD3(0, 1, 0)
         case .portraitUpsideDown: SIMD3(-1, 0, 0)
         default: SIMD3(1, 0, 0)
+        }
+    }
+
+    // MARK: Watch
+
+    /// Input from the Watch: relative, like the air pointer, whatever the touch mode is.
+    public func receive(_ message: WatchMessage) {
+        guard acceptsRemoteInput else { return }
+        switch message {
+        case .move(let x, let y):
+            dispatch(.airMove(CGPoint(x: x, y: y)))
+            revealPointer()
+        case .click: dispatch(.primaryClickAtPointer)
+        case .secondaryClick: dispatch(.secondaryClickAtPointer)
+        case .dragBegan:
+            setDragLocked(true)
+        case .dragEnded:
+            setDragLocked(false)
+        case .scroll(let distance):
+            dispatch(.scrollAtPointer(distance))
         }
     }
 
