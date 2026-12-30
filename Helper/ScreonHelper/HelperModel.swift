@@ -310,7 +310,7 @@ final class HelperModel {
     func disconnectAll() {
         Task {
             await service?.disconnectAll()
-            for session in link.sessions { await link.disconnect(fingerprint: session.fingerprint) }
+            await link.disconnectAll()
         }
     }
 

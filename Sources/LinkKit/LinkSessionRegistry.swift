@@ -26,6 +26,13 @@ public actor LinkSessionRegistry {
         streams[token] = nil
     }
 
+    /// Closes every session of every device, whatever it is for.
+    public func closeAll() async {
+        let doomed = streams.values
+        streams = [:]
+        for entry in doomed { await entry.stream.close() }
+    }
+
     /// Closes every session of the device with this fingerprint. Returns how many were closed.
     @discardableResult
     public func closeAll(fingerprint: Data) async -> Int {

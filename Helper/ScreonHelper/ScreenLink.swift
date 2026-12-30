@@ -328,6 +328,9 @@ final class ScreenLink {
     }
 
     /// Ends the Screen Sharing sessions of one device without forgetting it.
+    /// Everybody, including a device that only speaks.
+    func disconnectAll() async { await registry.closeAll() }
+
     func disconnect(fingerprint: Data) async { await registry.closeAll(fingerprint: fingerprint) }
 
     /// The version line Apple's Screen Sharing sends first (`docs/protocol-notes.md`).
