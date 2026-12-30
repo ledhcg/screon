@@ -1,5 +1,6 @@
 import DesignKit
 import InputKit
+import MotionKit
 import RemoteDisplay
 import SessionKit
 import SwiftUI
@@ -43,13 +44,23 @@ struct SessionSettingsView: View {
 
     private var control: some View {
         Panel {
+            if controller.supportsMicrophone {
+                SwitchRow("Microphone", icon: .microphone, isOn: Binding(get: { controller.microphone.isActive }, set: { controller.setMicrophone($0) }))
+                if case .failed(let message) = controller.microphone.state { Banner(Text(verbatim: message), icon: .alert, paint: .warning) }
+            }
             ChoiceRow(
                 "Mode", icon: .pointerClick, selection: Binding(get: { controller.isViewOnly }, set: { controller.setViewOnly($0) }),
                 options: [Option(false, "Take control", icon: .pointerClick), Option(true, "View only", icon: .eye)])
             ChoiceRow(
                 "Touch style", icon: .touch, selection: Binding(get: { controller.touchMode }, set: { controller.setTouchMode($0) }),
-                options: [Option(.directTouch, "Direct touch", icon: .touch), Option(.trackpad, "Trackpad", icon: .trackpad)])
-            if controller.touchMode == .trackpad {
+                options: [Option(.directTouch, "Direct touch", icon: .touch), Option(.trackpad, "Trackpad", icon: .trackpad)]
+                    + (controller.supportsAirPointer ? [Option(.air, "Air pointer", icon: .airPointer)] : []))
+            if controller.touchMode == .air {
+                ChoiceRow(
+                    "Pointer speed", icon: .speed, selection: Binding(get: { controller.airSpeed }, set: { controller.setAirSpeed($0) }),
+                    options: [Option(.slow, "Slow"), Option(.normal, "Normal"), Option(.fast, "Fast")])
+            }
+            if controller.touchMode.isRelative {
                 SwitchRow("Tap, then drag", icon: .tapDrag, isOn: Binding(get: { controller.tapToDrag }, set: { controller.setTapToDrag($0) }))
             }
             SwitchRow(

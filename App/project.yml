@@ -6,6 +6,7 @@ options:
   createIntermediateGroups: true
   deploymentTarget:
     iOS: "18.0"
+    watchOS: "11.0"
   developmentLanguage: en
 
 configFiles:
@@ -31,8 +32,13 @@ targets:
         product: RFBKit
       - package: Screon
         product: RemoteDisplay
+      - target: ScreonWatch
       - package: Screon
         product: InputKit
+      - package: Screon
+        product: MotionKit
+      - package: Screon
+        product: MicKit
       - package: Screon
         product: ConnectionKit
       - package: Screon
@@ -84,6 +90,8 @@ targets:
           - _rfb._tcp
           - _screon-link._tcp
           - _screon-link._udp
+        # Asked when the person first turns the microphone on. Sound goes to the paired Mac only, encrypted, and is never stored.
+        NSMicrophoneUsageDescription: Screon sends what you say to your Mac, where apps can use it as a microphone.
         # Pairing: the camera reads the orb shown by the Mac app, or by Screon on another device. Frames are processed
         # on the device and never stored.
         NSCameraUsageDescription: Screon uses the camera to scan the orb shown on your Mac or on another device when pairing.
@@ -99,6 +107,34 @@ targets:
         MARKETING_VERSION: "1.1.0"
         CURRENT_PROJECT_VERSION: "15"
         ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+  # The Watch as an air mouse. It speaks only to the iPhone app, which holds the session with the Mac.
+  ScreonWatch:
+    type: application
+    platform: watchOS
+    sources:
+      # English-only build, like the iPhone app.
+      - path: ScreonWatch
+        excludes: ["Resources/vi.lproj", "Resources/vi.lproj/**"]
+    dependencies:
+      - package: Screon
+        product: MotionKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ledinhcuong.screon.watchkitapp
+        PRODUCT_NAME: ScreonWatch
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "4"
+        # Both must equal those of the iPhone app, or App Store Connect refuses the upload.
+        MARKETING_VERSION: "1.1.0"
+        CURRENT_PROJECT_VERSION: "15"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SKIP_INSTALL: YES
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Screon
+        INFOPLIST_KEY_WKApplication: YES
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.ledinhcuong.screon
+        INFOPLIST_KEY_NSMotionUsageDescription: Screon moves the pointer on your Mac when you move your arm.
 
   ScreonAppTests:
     type: bundle.unit-test

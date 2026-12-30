@@ -90,6 +90,11 @@ Not on the Mac picture: its touches are the Mac's input.
 Permission prompts, Face ID, the Keychain, AutoFill, the keyboard, text editing inside `Field`, the file picker, `PasteButton` (the only way to paste without a question),
 window controls and menu bars.
 
+## The Watch
+
+`App/ScreonWatch` uses the text styles and buttons of watchOS: `DesignKit` is made for screens that are touched or pointed at. The same rules for words hold, and nothing but
+black, white and greys.
+
 ## Done means
 
 1. No system control, material, SF Symbol, raw colour or fixed font size in the views (`DesignRulesTests`).

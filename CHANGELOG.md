@@ -7,6 +7,13 @@
   visit to another app.
 - **iPad wide-window controls (`>= 760 pt`).** On wide iPad windows, the sidebar anchors modifier keys (`⌘ ⌥ ⌃ ⇧`), Undo and Escape to the lower half within thumb reach, and a lower-edge thumb pad offers hold-to-click Left and Right mouse buttons so one hand can hold a modifier or mouse button while the other hand or Apple Pencil points. Three-finger swipes send Mission Control (`⌃↑`), Application Windows (`⌃↓`) and Space switching (`⌃←`/`⌃→`).
 - **Console Mode (on-screen game controls and physical game controllers).** Multi-touch on-screen left/right sticks (or look pad), D-pad, face buttons (`A`/`B`/`X`/`Y`), shoulders (`L1`/`R1`), triggers (`L2`/`R2`) and menu buttons, with built-in presets (WASD + Mouse, Arrow keys, Desktop pointer), full remapping, stick sensitivity and dead zone, control size and placement, and left-handed side swap. Physical Xbox, PlayStation and MFi controllers (`GameController`) use the same mapping and hide on-screen controls while connected. Every held key and mouse button is released on close, preset change, disconnect/reconnect, controller disconnect, backgrounding, focus loss or view-only.
+- **Apple Watch as an air mouse.** While a Mac is open in Screon on the iPhone, move your arm to move the pointer. Tap the Watch or twist the wrist outward to click, twist
+  inward to right-click, hold to drag, turn the crown to scroll. Letting the arm hang pauses it.
+- **The iPhone and iPad as a microphone for the Mac.** Turn it on in the options of a session with a paired Mac, and every app on the Mac can choose "Screon" as its
+  microphone. Sound travels inside the encrypted link and only while Screon is on screen. The Mac app installs the virtual microphone once, on its Permissions page, with an
+  administrator's approval, and removes it again.
+- **Air pointer.** A new touch style on the iPhone: rest a finger on the screen and turn the phone to move the Mac pointer. A tap clicks at the
+  pointer, a tap followed by a resting finger drags, two fingers scroll. Slow, normal or fast.
 - **A look of its own.** Every screen of the iPhone, iPad and Mac app is drawn with Screon's own controls, icons, sheets, menus and animations
   (`Sources/DesignKit`); nothing uses the system's lists, buttons or symbols any more. Graphite, black and white, so the orb is the only thing with a colour; green, amber and red only for a state.
   A light and a dark theme to choose from. The orb looks exactly as before, on neutral black.

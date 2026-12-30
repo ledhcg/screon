@@ -52,6 +52,8 @@ struct DeviceEntry: Identifiable, Equatable {
     var tunnel: Data?
     var appMode: Data?
     var isConnected = false
+    /// Its microphone is on.
+    var isSpeaking = false
 
     /// iOS names devices "iPhone" or "iPad" unless the owner renamed them here.
     var icon: Icon {
@@ -308,7 +310,7 @@ final class HelperModel {
     func disconnectAll() {
         Task {
             await service?.disconnectAll()
-            for session in link.sessions { await link.disconnect(fingerprint: session.fingerprint) }
+            await link.disconnectAll()
         }
     }
 
@@ -332,7 +334,8 @@ final class HelperModel {
         var result = link.devices.map { peer in
             DeviceEntry(
                 id: peer.id, name: peer.name, addedAt: peer.addedAt, tunnel: peer.fingerprint,
-                isConnected: link.sessions.contains { $0.fingerprint == peer.fingerprint })
+                isConnected: link.sessions.contains { $0.fingerprint == peer.fingerprint } || link.microphone.speaker == peer.fingerprint,
+                isSpeaking: link.microphone.speaker == peer.fingerprint)
         }
         for device in pairedDevices {
             let isConnected = status.sessions.contains { $0.deviceID == device.spkiHash }
@@ -500,6 +503,7 @@ final class HelperModel {
             postEvents: CGPreflightPostEventAccess(),
             screenRecording: probe.state(of: .screenRecording) == .granted)
         if next != permissions { permissions = next }
+        link.microphone.refresh()
     }
 
     /// The parts of the interface on screen now. While there are none, nothing is polled: the service reports a lost permission by itself.
@@ -653,7 +657,7 @@ final class HelperModel {
     }
 
     /// Anyone using this Mac right now, through either service.
-    var isInUse: Bool { !status.sessions.isEmpty || !link.sessions.isEmpty }
+    var isInUse: Bool { !status.sessions.isEmpty || !link.sessions.isEmpty || link.microphone.speaker != nil }
 
     /// Something keeps part of the app from working.
     var needsAttention: Bool {

@@ -657,3 +657,27 @@ Not yet verified (needs a real iPad):
 - **Physical game controller** (Xbox, PlayStation, MFi) connection, mapping, auto-hide of on-screen controls, and disconnect release on a real device.
 - **Three-finger swipes** on a real iPad screen against real iPadOS multitasking gestures.
 - **Vietnamese UI rendering** in the iOS app (the Xcode project currently ships English-only while keeping `vi.lproj/Localizable.strings` complete in the repo).
+
+## Air pointer (2026-12-30)
+
+- Logic tests cover direction lying flat, upright, leaning and in landscape, trembling, stopping, bad readings, dragging and the drag lock.
+- `run_air_test.sh` passed on an iPhone 17 Pro simulator (iOS 27.0) with made-up motion against the mock server: aim, click in place, drag, drop.
+- Not checked: a real iPhone (the simulator has no motion sensors), how the speeds feel, landscape on a device, the settings sheet by eye, VoiceOver.
+
+## Microphone (2026-12-30)
+
+| Verified | Evidence |
+|---|---|
+| Sound survives clocks that differ by 300 ppm, arrival times that vary by 40 ms and lost blocks, without clicks; wild block numbers are harmless | `JitterTests` (simulated network) |
+| Opus there and back, frames with bad lengths, garbage packets, repeated numbers, a second device taking over, the Mac cutting a device off, a Mac without the driver | `MicLinkTests` (in memory) |
+| The installer checks the signature on the copy it installs; paths cannot become shell commands | `MicDriverTests` (nothing is run as administrator) |
+| The driver answers every property with the size it announced and plays back exactly what was written | `Helper/MicDriver/test/run.sh`: 237 properties, outside coreaudiod |
+
+Not yet verified: **the driver installed on a real Mac** (it needs a Developer ID build and an administrator), sound from a real iPhone or iPad to a real app, how long the delay is,
+a headset as the input, a call that interrupts the microphone, and use over Tailscale.
+
+## Apple Watch as an air mouse (2026-12-30)
+
+- Logic tests (`MotionKitTests`): direction on either arm, a rolled wrist, an arm that hangs down, twists out and in, movements that are not twists, messages there and back, bad messages.
+- The Watch app builds and is embedded in the iPhone app.
+- Not checked: **a real Watch** (the simulator has no motion sensors), the delay of WatchConnectivity, how twists feel, battery. The microphone of the Watch is not used.

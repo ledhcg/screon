@@ -26,6 +26,16 @@ struct SessionRegistryTests {
         #expect(try await bobThere.readSome(maxCount: 1) == Data([7]))
     }
 
+    @Test func closingEverybodyLeavesNobody() async {
+        let registry = LinkSessionRegistry()
+        let (aliceHere, aliceThere) = PipeStream.pair(), (bobHere, bobThere) = PipeStream.pair()
+        _ = await registry.register(fingerprint: alice, stream: aliceHere)
+        _ = await registry.register(fingerprint: bob, stream: bobHere)
+        await registry.closeAll()
+        #expect(await registry.count == 0)
+        for end in [aliceThere, bobThere] { await #expect(throws: RFBError.self) { _ = try await end.readSome(maxCount: 1) } }
+    }
+
     @Test func aFinishedSessionIsForgotten() async {
         let registry = LinkSessionRegistry()
         let (stream, _) = PipeStream.pair()

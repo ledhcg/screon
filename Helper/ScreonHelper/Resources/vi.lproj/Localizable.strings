@@ -144,3 +144,15 @@
 "VPN address" = "Địa chỉ VPN";
 "Hide" = "Ẩn";
 "Show" = "Hiện";
+
+/* Microphone */
+"Microphone" = "Micro";
+"Virtual microphone" = "Micro ảo";
+"Install" = "Cài đặt";
+"Update" = "Cập nhật";
+"Update available" = "Có bản cập nhật";
+"Installed" = "Đã cài";
+"Sound on this Mac stops for a moment." = "Âm thanh trên máy Mac này sẽ ngắt trong giây lát.";
+"This copy of Screon is not signed, so it cannot install the microphone." = "Bản Screon này chưa được ký nên không thể cài micro.";
+"The microphone could not be changed. Try again." = "Không thay đổi được micro. Hãy thử lại.";
+"Microphone on" = "Micro đang bật";

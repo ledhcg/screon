@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import MotionKit
 import RFBKit
 
 /// How to convert coordinates between the viewport and the remote screen. `ViewportGeometry` (in RemoteDisplay) conforms to this protocol,
@@ -17,6 +18,11 @@ public enum TouchMode: Sendable, Equatable {
     case directTouch
     /// The finger moves the pointer relatively, like a trackpad: drag to move, tap to click at the pointer.
     case trackpad
+    /// A finger rests on the screen and the phone itself is turned to move the pointer (`AirPointer`). Taps click at the pointer.
+    case air
+
+    /// The pointer moves relative to where it is, so it can be anywhere, and a tap acts at the pointer instead of under the finger.
+    public var isRelative: Bool { self != .directTouch }
 }
 
 public enum DragBehavior: Sendable, Equatable {
@@ -61,7 +67,7 @@ public struct TouchPolicy: Sendable, Equatable {
     /// (to see the off-screen part) and moves the pointer when not zoomed. A real drag and drop uses press-and-hold, then drag.
     public func oneFingerDrag(isZoomed: Bool) -> DragBehavior {
         switch mode {
-        case .trackpad: .moveCursor
+        case .trackpad, .air: .moveCursor
         case .directTouch: isZoomed ? .panViewport : .moveCursor
         }
     }
@@ -99,6 +105,12 @@ public enum TouchEvent: Sendable, Equatable {
     case scroll(location: CGPoint, translation: CGPoint, GesturePhase)
     /// Right click at the current pointer position (double tap on Apple Pencil).
     case secondaryClickAtPointer
+    /// Left click at the current pointer position (Apple Watch).
+    case primaryClickAtPointer
+    /// Scrolls at the current pointer position by this many points, positive when the content moves down (Digital Crown).
+    case scrollAtPointer(Double)
+    /// The phone was turned while aiming (`TouchMode.air`): pointer movement in pixels on a screen `AirPointer.referenceWidth` wide.
+    case airMove(CGPoint)
     /// Pinch sent to the Mac (message 23 type 3): `scaleDelta` is the scale change since the last step (0.05 = zoom in another 5%).
     case magnify(location: CGPoint, scaleDelta: Double, GesturePhase)
     /// Rotation sent to the Mac (message 23 type 5): degrees, positive is counterclockwise.
@@ -144,6 +156,10 @@ public struct TouchMapper: Sendable {
     private enum AppleScrollState { case idle, scrolling, momentum }
     private var appleScrollState = AppleScrollState.idle
     private var appleScrollRemainder = CGPoint.zero
+    /// Parts of a pixel not sent yet: a hand that turns slowly moves less than one pixel per reading.
+    private var airRemainder = CGPoint.zero
+    private var crownRemainder = 0.0
+    private static let pointsPerCrownLine = 12.0
 
     static let leftButton = PointerButtons.left
     static let rightButton = PointerButtons.right
@@ -223,6 +239,23 @@ public struct TouchMapper: Sendable {
             guard hasPointer else { return output }
             output.intents += click(Self.rightButton, at: pointer)
 
+        case .primaryClickAtPointer:
+            guard hasPointer else { return output }
+            output.intents += click(Self.leftButton, at: pointer)
+
+        case .scrollAtPointer(let distance):
+            guard hasPointer, distance.isFinite else { return output }
+            crownRemainder = min(max(crownRemainder + distance / Self.pointsPerCrownLine, -100), 100)
+            let lines = crownRemainder.rounded(.towardZero)
+            guard lines != 0 else { return output }
+            crownRemainder -= lines
+            output.intents.append(.scroll(
+                at: RemotePoint(x: Double(pointer.x), y: Double(pointer.y)), buttons: effectiveButtons, dx: 0, dy: lines,
+                phase: .none, momentumPhase: .none, isContinuous: false))
+
+        case .airMove(let movement):
+            output.intents += airMove(movement, in: space)
+
         case .magnify(let location, let delta, let phase):
             output.intents += gesture(.magnify, at: location, value: delta, phase: phase, in: space)
 
@@ -235,7 +268,7 @@ public struct TouchMapper: Sendable {
     /// Releases every held button (when a gesture is cancelled, on backgrounding, on disconnect) so the Mac is not left with a stuck mouse button.
     public mutating func releaseAll() -> [InputIntent] {
         let hadButtons = !effectiveButtons.isEmpty
-        defer { buttons = []; externalButtons = []; buttonsElsewhere = []; isDragging = false; isDragLocked = false; lastLocation = nil; scrollAccumulator = .zero }
+        defer { buttons = []; externalButtons = []; buttonsElsewhere = []; isDragging = false; isDragLocked = false; lastLocation = nil; scrollAccumulator = .zero; airRemainder = .zero; crownRemainder = 0 }
         guard hadButtons else { return [] }
         return [.pointer(at: RemotePoint(x: Double(pointer.x), y: Double(pointer.y)), buttons: [], modifiers: nil)]
     }
@@ -322,7 +355,7 @@ public struct TouchMapper: Sendable {
         switch policy.mode {
         case .directTouch:
             target = space.remotePixel(forView: location, clamped: true)
-        case .trackpad:
+        case .trackpad, .air:
             guard phase == .changed, let previous = lastLocation else { return [] }
             target = movedTarget(
                 location: location, translation: CGPoint(x: location.x - previous.x, y: location.y - previous.y),
@@ -343,7 +376,7 @@ public struct TouchMapper: Sendable {
             guard let pixel = space.remotePixel(forView: point, clamped: false) else { return nil }
             pointer = pixel
             return pixel
-        case .trackpad:
+        case .trackpad, .air:
             return pointer
         }
     }
@@ -357,7 +390,7 @@ public struct TouchMapper: Sendable {
             guard let pixel = space.remotePixel(forView: location, clamped: true) else { return nil }
             pointer = pixel
             return pixel
-        case .trackpad:
+        case .trackpad, .air:
             guard phase == .changed else { return nil }
             // If the real pointer position is unknown, start from the screen center, not from the (0, 0) corner.
             if !hasPointer {
@@ -372,6 +405,24 @@ public struct TouchMapper: Sendable {
             )
             return pointer
         }
+    }
+
+    /// Moves the pointer by a turn of the phone. The same turn covers the same share of the screen, whatever its size.
+    private mutating func airMove(_ movement: CGPoint, in space: some RemoteCoordinateSpace) -> [InputIntent] {
+        let width = Double(space.remoteSize.width), height = Double(space.remoteSize.height)
+        guard movement.x.isFinite, movement.y.isFinite, width >= 1, height >= 1 else { return [] }
+        if !hasPointer { pointer = (Int(width) / 2, Int(height) / 2) }
+        let scale = width / AirPointer.referenceWidth
+        // No single reading may cross more than the screen; this also keeps the conversion to `Int` safe.
+        airRemainder.x = min(max(airRemainder.x + movement.x * scale, -width), width)
+        airRemainder.y = min(max(airRemainder.y + movement.y * scale, -height), height)
+        let dx = Int(airRemainder.x.rounded(.towardZero)), dy = Int(airRemainder.y.rounded(.towardZero))
+        airRemainder.x -= Double(dx)
+        airRemainder.y -= Double(dy)
+        let target = (x: min(max(pointer.x + dx, 0), Int(width) - 1), y: min(max(pointer.y + dy, 0), Int(height) - 1))
+        guard target != pointer else { return [] }
+        pointer = target
+        return [pointerIntent(target)]
     }
 
     /// Absolute position (pencil, mouse): the point under the pencil tip or pointer, clamped to the Mac screen.
@@ -477,7 +528,7 @@ public struct TouchMapper: Sendable {
             switch policy.mode {
             case .directTouch:
                 target = space.remotePixel(forView: location, clamped: true)
-            case .trackpad:
+            case .trackpad, .air:
                 let previous = lastLocation ?? location
                 target = movedTarget(
                     location: location, translation: CGPoint(x: location.x - previous.x, y: location.y - previous.y),

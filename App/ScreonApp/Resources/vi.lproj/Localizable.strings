@@ -308,6 +308,11 @@
 "In Screon on “%@”, choose Pair a device, then No camera?" = "Trong Screon trên “%@”, chọn Ghép đôi thiết bị rồi chọn Không có camera?";
 "In Screon on “%@”, choose Pair a device." = "Trong Screon trên “%@”, chọn Ghép đôi thiết bị.";
 "Mac pointer" = "Con trỏ của Mac";
+"Air pointer" = "Con trỏ không trung";
+"Pointer speed" = "Tốc độ con trỏ";
+"Slow" = "Chậm";
+"Normal" = "Vừa";
+"Fast" = "Nhanh";
 "Pointer style" = "Kiểu con trỏ";
 "Show Mac pointer" = "Hiện con trỏ của Mac";
 "Tailscale address" = "Địa chỉ Tailscale";
@@ -344,3 +349,11 @@
 "Hold left mouse button" = "Giữ chuột trái";
 "Hold right mouse button" = "Giữ chuột phải";
 "Three-finger swipes" = "Vuốt ba ngón";
+"Microphone" = "Micro";
+"Microphone on" = "Micro đang bật";
+"Turn off" = "Tắt";
+"The microphone was turned off on the Mac." = "Micro đã bị tắt trên máy Mac.";
+"Screon may not use the microphone. Allow it in Settings." = "Screon chưa được phép dùng micro. Hãy cho phép trong Cài đặt.";
+"Install the virtual microphone in Screon on your Mac first." = "Hãy cài micro ảo trong Screon trên máy Mac trước.";
+"The Mac refused the microphone. Update Screon on it, or pair again." = "Máy Mac từ chối micro. Hãy cập nhật Screon trên máy đó hoặc ghép đôi lại.";
+"The microphone stopped. Try again." = "Micro đã dừng. Hãy thử lại.";

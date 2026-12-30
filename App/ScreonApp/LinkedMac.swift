@@ -15,9 +15,9 @@ enum LinkedMac {
 
     /// Opens the tunnel to a Mac paired earlier. The Mac is found by the name its helper advertises and must then prove it
     /// holds the key pinned at pairing; anything else on the network is refused before a single RFB byte is sent.
-    static func open(publicKey: Data, name: String) async throws -> SecureByteStream {
+    static func open(publicKey: Data, name: String, request: LinkRequest = .remoteControl) async throws -> SecureByteStream {
         let identity = try DeviceIdentity.loadOrCreate()
-        return try await LinkClient.resume(peer: TrustedPeer(publicKey: publicKey, name: name), identity: identity, request: .remoteControl)
+        return try await LinkClient.resume(peer: TrustedPeer(publicKey: publicKey, name: name), identity: identity, request: request)
     }
 
     /// Words for a failure on the way to the helper, or nil when the error is not about the link (RFB errors have their own).

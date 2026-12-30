@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleExecutable</key><string>ScreonMicrophone</string>
+	<key>CFBundleIdentifier</key><string>com.ledinhcuong.screon.microphone.driver</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundleName</key><string>ScreonMicrophone</string>
+	<key>CFBundlePackageType</key><string>BNDL</string>
+	<key>CFBundleShortVersionString</key><string>1.0</string>
+	<key>CFBundleVersion</key><string>1</string>
+	<key>LSMinimumSystemVersion</key><string>15.0</string>
+	<key>CFPlugInFactories</key>
+	<dict><key>B4A7D0C2-93E5-4F18-8A6B-5D21C70E94F3</key><string>ScreonMicDriver_Create</string></dict>
+	<key>CFPlugInTypes</key>
+	<dict><key>443ABAB8-E7B3-491A-B985-BEB9187030DB</key><array><string>B4A7D0C2-93E5-4F18-8A6B-5D21C70E94F3</string></array></dict>
+</dict>
+</plist>

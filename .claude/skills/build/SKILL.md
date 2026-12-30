@@ -30,7 +30,7 @@ Run it with the mock server: `Tools/mock-rfb-server/run_input_test.sh <simulator
 ## App: release (TestFlight)
 
 1. Run the `verify` skill. Bump `CURRENT_PROJECT_VERSION` (and `MARKETING_VERSION` for a new version) in `App/project.yml`;
-   App Store Connect rejects a build number it has already seen.
+   App Store Connect rejects a build number it has already seen. The target `ScreonWatch` needs the same two numbers.
 2. Archive, then export with upload:
 ```bash
 V=<marketing>-<build>
@@ -76,6 +76,12 @@ V=<marketing>-<build>; R=$SCR/helper-release-$V
 xcodebuild -project Helper/ScreonHelper.xcodeproj -scheme ScreonHelper -configuration Release -destination 'generic/platform=macOS' \
   -archivePath $SCR/ScreonHelper-$V.xcarchive -derivedDataPath $SCR/dd-helper-release CODE_SIGN_STYLE=Manual \
   "CODE_SIGN_IDENTITY=$SIGN_IDENTITY" DEVELOPMENT_TEAM=$TEAM "OTHER_CODE_SIGN_FLAGS=--timestamp" ENABLE_HARDENED_RUNTIME=YES archive
+```
+   The virtual microphone (`Contents/Resources/ScreonMicrophone.driver`) must carry the same team, or it cannot be installed. Bump `CFBundleVersion` in
+   `Helper/MicDriver/Info.plist` whenever `Helper/MicDriver` changed: that is how an installed copy is known to be old.
+```bash
+codesign --verify --strict -R="anchor apple generic and certificate leaf[subject.OU] = \"$TEAM\"" \
+  $SCR/ScreonHelper-$V.xcarchive/Products/Applications/Screon.app/Contents/Resources/ScreonMicrophone.driver
 ```
 3. Notarize and staple the app, then build, sign, notarize and staple the disk image:
 ```bash

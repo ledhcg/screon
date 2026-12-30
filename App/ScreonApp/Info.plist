@@ -36,6 +36,8 @@
 	<string>Screon confirms it's you before sending saved passwords to another device.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Screon needs local network access to find and connect to your Mac.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Screon sends what you say to your Mac, where apps can use it as a microphone.</string>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>com.ledinhcuong.screon.window</string>

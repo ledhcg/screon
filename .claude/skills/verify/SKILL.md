@@ -15,6 +15,7 @@ description: Verify a change to Screon — build, run all package tests, build t
    `xcodebuild -project Helper/ScreonHelper.xcodeproj -scheme ScreonHelper -destination 'generic/platform=macOS' -derivedDataPath <scratch dir> CODE_SIGNING_ALLOWED=NO build`.
    If the link code changed (`Sources/LinkProtocol`, `LinkTransport`, `WindowKit`, `HelperCore`, `Tools/mock-link-helper`):
    `swift run mock-link-helper --self-test` (skip with a note if the tool does not support the flag yet).
+   If `Helper/MicDriver` changed: `Helper/MicDriver/test/run.sh` (installs nothing).
 4. UI or input changes: run the matching `Tools/mock-rfb-server/run_*_test.sh <simulator-UDID>` (fake server only).
 5. `gitleaks dir . --redact` (or `gitleaks git --staged --redact` before a commit). `Tests/**/*Vectors.swift` are allow-listed.
 6. No stray Vietnamese: grep outside `vi.lproj`, `README.vi.md` and deliberate Unicode test data for Vietnamese letters

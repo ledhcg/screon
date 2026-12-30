@@ -9,8 +9,7 @@ public enum Icon: String, CaseIterable, Sendable {
     case fit, fill, actualSize, zoomReset, matchDevice, sidebarLeft, sidebarRight, sidebarOff
     case quality, sharp, speed, gauge, scroll, pinch, stylus, clipboard, download, undo, refresh
     case minimize, closeWindow, menu, grid, stack, power, phone, tablet, devices, clock, orb, digits, move, file, copy, exit
-    case sun, moon, language, person
-    case gamepad, swap, spaces
+    case sun, moon, language, person, airPointer, microphone, gamepad, swap, spaces
 }
 
 /// The lines of an icon, as one shape of its frame. `trim` it to let an icon draw itself.

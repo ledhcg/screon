@@ -9,6 +9,9 @@ paths:
   - "Sources/HelperCore/**/*.swift"
   - "Sources/WindowKit/**/*.swift"
   - "Helper/**/*.swift"
+  - "Sources/MicKit/**/*.swift"
+  - "Sources/CMicAudio/**"
+  - "Helper/MicDriver/**"
 ---
 
 # Security rules
@@ -51,6 +54,9 @@ can attack the iPad, a rogue or replayed client can attack the Mac).
 - **Revoking a device closes its live sessions** immediately and removes the pin.
 - **Bound every length, count and id on both sides** before allocating; decoders throw, never trap. Every new message needs a
   malicious-input test in `LinkProtocolTests` / `MaliciousPeerTests`.
+- **The microphone** opens only after the person turned it on and the Mac answered, closes in the background, and shows a banner while it is on. The Mac checks the
+  trust store for every microphone link and registers it, so removing a device cuts it off. The audio driver is copied into a root-only folder and its signature checked
+  **on that copy** before it is moved into place; installing is started by the person on the Mac, never by a peer.
 - Keys and pairing material live in the Keychain only; never in logs, `UserDefaults`, JSON or test fixtures (tests generate
   identities per run). Link identity keys use `AfterFirstUnlockThisDeviceOnly` (a locked iPad or Mac must still reconnect);
   passwords keep `WhenUnlockedThisDeviceOnly`.

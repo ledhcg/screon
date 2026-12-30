@@ -1,6 +1,7 @@
 import ConnectionKit
 import Foundation
 import InputKit
+import MotionKit
 import Network
 import Observation
 import RFBKit
@@ -25,13 +26,17 @@ final class SessionController {
         case failed(String)
     }
 
-    private(set) var state: State = .idle
+    private(set) var state: State = .idle {
+        didSet { updateWatch() }
+    }
     /// Security warning for the current session (weak VNC password, no authentication), shown for the whole session.
     private(set) var securityWarning: String?
     /// The device the app runs on (phone, iPad, Mac, Vision Pro): decides the defaults below.
     let deviceProfile: DeviceProfile
-    /// Direct touch or trackpad. Persisted between launches; the default depends on the device (`DeviceProfile.defaultTouchMode`).
+    /// Direct touch, trackpad or air pointer. Persisted between launches; the default depends on the device (`DeviceProfile.defaultTouchMode`).
     private(set) var touchMode: TouchMode
+    /// How fast the air pointer moves. Persisted between launches.
+    private(set) var airSpeed: AirSpeed
     /// Trackpad mode: tap, then touch again and drag, to drag with the button held (taps click a moment later). Persisted.
     private(set) var tapToDrag: Bool
     /// The Mac screen slides along when the pointer nears an edge of what is visible (zoomed in, keyboard up). Persisted.
@@ -73,6 +78,8 @@ final class SessionController {
 
     let clipboard: ClipboardBridge
     let console: ConsoleController
+    /// This device's microphone on the Mac. Only a Mac reached through Screon on it can have one.
+    let microphone = MicrophoneLink()
     /// Picture quality mode, persisted between launches (`UserDefaults`).
     private(set) var qualityMode: QualityMode
     /// Briefly reconnecting to apply the new color depth (the user just changed the quality mode). Lets the banner say what is actually happening.
@@ -116,6 +123,7 @@ final class SessionController {
     static let pinchToMacKey = "pinchSendsToMac"
     static let pencilFingersKey = "pencilFingersOnlyScroll"
     static let touchModeKey = "touchMode"
+    static let airSpeedKey = "airSpeed"
     static let tapToDragKey = "tapToDrag"
     static let followPointerKey = "followPointerAtEdges"
     static let threeFingerSwipesKey = "threeFingerSwipes"
@@ -131,10 +139,11 @@ final class SessionController {
         return .standard
     }
 
-    @ObservationIgnored private var request: Request?
+    private var request: Request?
     @ObservationIgnored private var session: RFBSession?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private weak var screenView: ScreonView?
+    @ObservationIgnored private let motionSource = AirMotion.source()
     /// The latest cursor image, because the server only sends it when the image changes: a view created later must still have it.
     @ObservationIgnored private var latestCursor: CursorImage?
 
@@ -156,6 +165,7 @@ final class SessionController {
         self.defaults = defaults
         deviceProfile = .current
         touchMode = defaults.string(forKey: Self.touchModeKey).flatMap(TouchMode.init(storedValue:)) ?? deviceProfile.defaultTouchMode
+        airSpeed = defaults.string(forKey: Self.airSpeedKey).flatMap(AirSpeed.init(rawValue:)) ?? .normal
         tapToDrag = defaults.object(forKey: Self.tapToDragKey) as? Bool ?? true
         followsPointerAtEdges = defaults.object(forKey: Self.followPointerKey) as? Bool ?? true
         qualityMode = defaults.string(forKey: Self.qualityModeKey).flatMap(QualityMode.init(rawValue:)) ?? .default
@@ -195,6 +205,8 @@ final class SessionController {
         }
         isStatsVisible = showsStatsByDefault
         #endif
+        // Settings moved here from another device, which can do more than this one.
+        if touchMode == .air, !supportsAirPointer { touchMode = deviceProfile.defaultTouchMode }
     }
 
     /// Attach the display view. If a frame already exists, show it immediately.
@@ -202,6 +214,8 @@ final class SessionController {
         screenView = view
         // User input goes through the session's ordered queue, so a "press" always reaches the Mac before its "release".
         view.onIntents = { [weak self] intents in self?.sendUserInput(intents) }
+        view.motionSource = supportsAirPointer ? motionSource : nil
+        view.airSensitivity = airSpeed.sensitivity
         view.touchPolicy = touchPolicy
         view.pinchSendsToMac = pinchSendsToMac && isAppleServer
         view.showsRemoteCursor = isRemoteCursorVisible
@@ -285,6 +299,7 @@ final class SessionController {
 
     func disconnect() {
         console.releaseAll()
+        microphone.stop()
         screenView?.releaseAllInput() // release keys and mouse buttons before closing, so the Mac is not left with a stuck key
         task?.cancel()
         stopNetworkWatch()
@@ -325,6 +340,7 @@ final class SessionController {
     /// Without resetting, the toolbar buttons would show "on" while the new view has not followed.
     private func resetSessionControls() {
         isViewOnly = false
+        updateWatch()
         isStatsVisible = showsStatsByDefault
         streamStats = nil
         isRemoteCursorVisible = true
@@ -410,6 +426,7 @@ final class SessionController {
                 guard everConnected else {
                     let offline = networkWatch?.isOnline == false
                     stopNetworkWatch()
+                    microphone.stop()
                     self.request = nil // do not keep the password in memory after failing
                     state = .failed(offline
                         ? NetworkPrecheck.message(for: .offline)
@@ -442,6 +459,7 @@ final class SessionController {
                     await wait(delay)
                 case .giveUp(let reason):
                     stopNetworkWatch()
+                    microphone.stop()
                     self.request = nil
                     latestCursor = nil
                     state = .failed(ConnectionFailureMessage.giveUp(
@@ -469,6 +487,7 @@ final class SessionController {
     func appDidEnterBackground() {
         console.releaseAll()
         screenView?.releaseAllInput()
+        microphone.stop() // nobody should be heard from an app that is not on screen
         backgroundedAt = Date()
     }
 
@@ -535,10 +554,33 @@ final class SessionController {
 
     // MARK: - UI controls
 
-    func toggleTouchMode() {
-        touchMode = touchMode == .directTouch ? .trackpad : .directTouch
-        defaults.set(touchMode.storedValue, forKey: Self.touchModeKey)
-        screenView?.touchPolicy = touchPolicy
+    /// The phone can be turned to move the pointer: it is held in one hand and has the sensors.
+    var supportsAirPointer: Bool { deviceProfile.supportsAirPointer && motionSource != nil }
+
+    var supportsMicrophone: Bool {
+        if case .helper = request?.target { true } else { false }
+    }
+
+    func setMicrophone(_ isOn: Bool) {
+        guard isOn else { return microphone.stop() }
+        guard case .helper(let publicKey, let name) = request?.target else { return }
+        microphone.start(publicKey: publicKey, name: name)
+    }
+
+    // MARK: Apple Watch
+
+    /// Input from the Watch, as an air mouse for the session on this iPhone.
+    func receive(_ message: WatchMessage) { screenView?.receive(message) }
+
+    private func updateWatch() {
+        let isLive = if case .connected = state { !isViewOnly } else { false }
+        WatchRemote.shared.update(self, isLive: isLive)
+    }
+
+    func setAirSpeed(_ speed: AirSpeed) {
+        airSpeed = speed
+        defaults.set(speed.rawValue, forKey: Self.airSpeedKey)
+        screenView?.airSensitivity = speed.sensitivity
     }
 
     func setTapToDrag(_ enabled: Bool) {
@@ -675,6 +717,7 @@ final class SessionController {
             console.setViewOnly(false)
         }
         isViewOnly = viewOnly
+        updateWatch()
         screenView?.acceptsRemoteInput = !viewOnly
     }
 
@@ -763,8 +806,11 @@ final class SessionController {
     }
 
     func setTouchMode(_ mode: TouchMode) {
-        guard mode != touchMode else { return }
-        toggleTouchMode()
+        guard mode != touchMode, mode != .air || supportsAirPointer else { return }
+        screenView?.releaseAllInput() // a drag begun in one mode must not go on in another
+        touchMode = mode
+        defaults.set(mode.storedValue, forKey: Self.touchModeKey)
+        screenView?.touchPolicy = touchPolicy
     }
 
     // MARK: - Receive loop
