@@ -681,3 +681,18 @@ a headset as the input, a call that interrupts the microphone, and use over Tail
 - Logic tests (`MotionKitTests`): direction on either arm, a rolled wrist, an arm that hangs down, twists out and in, movements that are not twists, messages there and back, bad messages.
 - The Watch app builds and is embedded in the iPhone app.
 - Not checked: **a real Watch** (the simulator has no motion sensors), the delay of WatchConnectivity, how twists feel, battery. The microphone of the Watch is not used.
+
+## A Mac that stops answering (2026-12-30)
+
+Reported by the maintainer: now and then the pointer still moves in the app while the Mac no longer follows, until one reconnects by hand.
+
+Cause found in the code: the app reconnected only when the system reported an error, the network changed its kind, or the app had been away for more than 10 s. TCP keepalive says
+nothing while input waits to be acknowledged, and nothing asked whether the server still answered. The pointer is drawn by the app, so it went on moving.
+
+| Verified | Evidence |
+|---|---|
+| Input without any answer ends the session after asking first; an idle screen and a large picture still arriving do not | `LivenessTests` |
+| A server that hangs with its connection open: the app reconnected by itself after 10.7 s, then 102 mouse events arrived over 32 s without another drop | `run_stability_test.sh`, iPhone 17 Pro simulator (iOS 27.0) |
+
+Not yet verified: the fault itself on a real iPhone and a real Mac (it was not reproduced there, only simulated), how Apple's server answers a request for one pixel, a real dead Wi-Fi,
+and hours of use.
