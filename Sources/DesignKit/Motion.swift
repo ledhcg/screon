@@ -101,7 +101,18 @@ public struct LiveDot: View {
     }
 }
 
-/// Waiting: three quarters of a ring with a bead running ahead of it, like a star going round the orb.
+/// The stroke and bead share a centreline. Both angles start at three o'clock.
+struct SpinnerGeometry {
+    let size: CGFloat
+    let arcFraction: CGFloat = 0.62
+    let beadAngle = Angle.degrees(262)
+
+    var lineWidth: CGFloat { max(1.5, size * 0.09) }
+    var beadRadius: CGFloat { size * 0.1 }
+    var radius: CGFloat { (size / 2) - max(beadRadius, lineWidth / 2) }
+}
+
+/// Waiting: a bead running just ahead of an open ring.
 public struct Spinner: View {
     private let size: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -109,15 +120,21 @@ public struct Spinner: View {
     public init(size: CGFloat = 20) { self.size = size }
 
     public var body: some View {
+        let ring = SpinnerGeometry(size: size)
         TimelineView(.animation(paused: reduceMotion)) { context in
             let turn = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.1) / 1.1
             ZStack {
-                Circle().trim(from: 0, to: 0.62)
-                    .stroke(style: StrokeStyle(lineWidth: max(1.5, size * 0.09), lineCap: .round))
+                Circle().trim(from: 0, to: ring.arcFraction)
+                    .stroke(style: StrokeStyle(lineWidth: ring.lineWidth, lineCap: .round))
                     .opacity(0.55)
-                Circle().frame(width: size * 0.2).offset(y: -size / 2).rotationEffect(.degrees(262))
+                Circle().frame(width: 2 * ring.beadRadius, height: 2 * ring.beadRadius)
+                    .offset(x: ring.radius)
+                    .rotationEffect(ring.beadAngle)
             }
+            .frame(width: 2 * ring.radius, height: 2 * ring.radius)
             .rotationEffect(.degrees(turn * 360))
+            // The timeline supplies each frame. Never interpolate backwards across the wrap.
+            .transaction(value: turn) { $0.animation = nil }
         }
         .frame(width: size, height: size)
         .accessibilityLabel(Text(verbatim: ""))

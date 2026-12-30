@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The loading indicator now keeps its dot ahead of the ring and stays inside its frame, even in small controls.
+
 - Fix: sometimes the pointer still moved in Screon but the Mac no longer followed until you reconnected by hand. The connection had died without a word: iOS keeps
   repeating unanswered input for minutes. Screon now notices within about ten seconds that the Mac has stopped answering and reconnects by itself, also after a short
   visit to another app.

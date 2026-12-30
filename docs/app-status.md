@@ -3,6 +3,17 @@
 Updated: 2026-12-22. The app is named **Screon**, version **1.0.0** (build 6), and its bundle id is `com.ledinhcuong.screon`.
 Updated: 2026-10-16 (0.3.0 build 7, TestFlight beta with App Mode). The app is named **Screon** and its bundle id is `com.ledinhcuong.screon`.
 
+## Loading indicator (2026-12-31)
+
+- Reproduced the bead overlapping the arc and the edges being cut off in a clipped frame. Used a temporary DesignKit preview
+  on an iPhone 12 Pro Max simulator running iOS 27.0. Compared 14, 20 and 40 pt in normal and clipped frames and under an
+  animated parent updating every 210 ms. After the fix, the bead stayed separate and the ring stayed round. In the 40 pt
+  recording, all three indicators advanced together across more than three turns without reversing at the wrap.
+- Checked light and dark appearance with Reduce Motion off and on, the largest accessibility text size in dark appearance,
+  a busy banner and a simulated reconnecting status. With Reduce Motion the spinner and live dot stayed still.
+- No physical iPhone, iOS 27.3.1, interactive Mac helper or real connection was tested. The preview exercised the shared
+  components independently of the connection flow.
+
 ## Per-part icon motion (2026-12-30)
 
 - Reviewed the revised 82 icons in a temporary dark iPad (A16) simulator gallery on iPadOS 18.5. The gallery triggered the same
