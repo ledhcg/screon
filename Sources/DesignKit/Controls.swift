@@ -31,6 +31,7 @@ public struct ActionStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .animation(Motion.when(reduceMotion, Motion.press), value: configuration.isPressed)
             .onHover { isHovered = $0 }
+            .environment(\.iconPressed, configuration.isPressed)
             .pressHaptic(configuration.isPressed)
     }
 
@@ -82,6 +83,7 @@ public struct RoundStyle: ButtonStyle {
             .animation(Motion.when(reduceMotion, Motion.press), value: configuration.isPressed)
             .animation(Motion.when(reduceMotion, Motion.change), value: isSelected)
             .onHover { isHovered = $0 }
+            .environment(\.iconPressed, configuration.isPressed)
             .pressHaptic(configuration.isPressed)
     }
 
@@ -130,6 +132,7 @@ public struct KeyCap<Label: View>: View {
     public var body: some View {
         let shape = RoundedRectangle.rounded(Metrics.Radius.control - 2)
         label
+            .environment(\.iconPressed, isEnabled && isPressed)
             .font(.system(size: 18, weight: .semibold))
             .foregroundStyle((!isEnabled ? Paint.inkDisabled : isDanger ? .onDanger : isSelected ? .onAccent : .ink).color)
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -165,6 +168,7 @@ public struct PressableStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
             .opacity(configuration.isPressed ? 0.75 : 1)
             .animation(Motion.when(reduceMotion, Motion.press), value: configuration.isPressed)
+            .environment(\.iconPressed, configuration.isPressed)
             .pressHaptic(configuration.isPressed)
     }
 }
@@ -215,7 +219,9 @@ public struct SwitchStyle: ToggleStyle {
 
 /// The label as it is.
 struct PlainPress: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.label }
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.environment(\.iconPressed, configuration.isPressed)
+    }
 }
 
 public struct Option<Value: Hashable>: Identifiable {

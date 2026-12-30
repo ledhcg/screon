@@ -19,15 +19,22 @@ public struct IconLines: Shape {
     public func path(in rect: CGRect) -> Path { IconLibrary.shared.stroke(icon).applying(IconLibrary.fit(rect)) }
 }
 
-private struct IconSolids: Shape {
+private struct IconLayer: Shape {
     let icon: Icon
+    let fill: Bool
+    let progress: Double
 
-    func path(in rect: CGRect) -> Path { IconLibrary.shared.fill(icon).applying(IconLibrary.fit(rect)) }
+    func path(in rect: CGRect) -> Path {
+        IconLibrary.shared.path(icon, fill: fill, progress: progress).applying(IconLibrary.fit(rect))
+    }
 }
 
 /// An icon in the colour of the text around it. Decoration unless it has a label of its own.
 public struct IconView: View {
     private let icon: Icon
+    @Environment(\.iconPressed) private var pressed
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var presses = 0
     private let isBold: Bool
     @ScaledMetric private var size: CGFloat
     /// 0...1: how much of it is drawn.
@@ -41,13 +48,35 @@ public struct IconView: View {
     }
 
     public var body: some View {
-        ZStack {
-            IconLines(icon: icon).trim(from: 0, to: drawn)
-                .stroke(style: StrokeStyle(lineWidth: size / 24 * (isBold ? 2.3 : 1.75), lineCap: .round, lineJoin: .round))
-            IconSolids(icon: icon).opacity(drawn >= 1 ? 1 : 0)
+        Group {
+            if let pressed {
+                let reduceMotion = reduceMotion
+                let size = size
+                KeyframeAnimator(initialValue: 1.0, trigger: presses) { progress in
+                    Self.artwork(icon, size, isBold, drawn, reduceMotion ? 1 : progress)
+                        .opacity(reduceMotion ? 0.55 + 0.45 * progress : 1)
+                } keyframes: { _ in
+                    // Reset even when a previous tap is still animating.
+                    MoveKeyframe(0)
+                    Motion.iconCycle(reduce: reduceMotion)
+                }
+                .onChange(of: pressed) { _, down in
+                    if down { presses &+= 1 }
+                }
+            } else {
+                Self.artwork(icon, size, isBold, drawn, 1)
+            }
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+
+    nonisolated private static func artwork(_ icon: Icon, _ size: CGFloat, _ isBold: Bool, _ drawn: Double, _ progress: Double) -> some View {
+        ZStack {
+            IconLayer(icon: icon, fill: false, progress: progress).trim(from: 0, to: drawn)
+                .stroke(style: StrokeStyle(lineWidth: size / 24 * (isBold ? 2.3 : 1.75), lineCap: .round, lineJoin: .round))
+            IconLayer(icon: icon, fill: true, progress: progress).opacity(drawn >= 1 ? 1 : 0)
+        }
     }
 }
 
@@ -73,15 +102,21 @@ public struct DrawnIcon: View {
 /// The parsed paths. Read once, then only looked up.
 final class IconLibrary: Sendable {
     static let shared = IconLibrary()
+    private let artwork: [Icon: IconArtwork]
     private let strokes: [Icon: Path], fills: [Icon: Path]
 
     private init() {
+        var artwork: [Icon: IconArtwork] = [:]
         var strokes: [Icon: Path] = [:], fills: [Icon: Path] = [:]
         for icon in Icon.allCases {
-            let source = IconPaths.all[icon.rawValue]
-            strokes[icon] = Self.join(source?.stroke ?? [])
-            fills[icon] = Self.join(source?.fill ?? [])
+            guard let source = IconPaths.all[icon.rawValue],
+                  let art = IconArtwork(icon: icon, strokes: source.stroke, fills: source.fill,
+                                        motion: source.motion, moving: source.moving) else { continue }
+            artwork[icon] = art
+            strokes[icon] = art.path(fill: false, progress: 1)
+            fills[icon] = art.path(fill: true, progress: 1)
         }
+        self.artwork = artwork
         (self.strokes, self.fills) = (strokes, fills)
     }
 
@@ -93,10 +128,9 @@ final class IconLibrary: Sendable {
         return CGAffineTransform(translationX: rect.midX - 12 * scale, y: rect.midY - 12 * scale).scaledBy(x: scale, y: scale)
     }
 
-    private static func join(_ sources: [String]) -> Path {
-        var path = Path()
-        for source in sources { if let part = parse(source) { path.addPath(part) } }
-        return path
+    func path(_ icon: Icon, fill: Bool, progress: Double) -> Path {
+        if progress < 1, let art = artwork[icon] { return art.path(fill: fill, progress: progress) }
+        return fill ? self.fill(icon) : stroke(icon)
     }
 
     /// SVG path data with absolute M L H V C Q Z. Nil for anything else.

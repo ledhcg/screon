@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Icons in controls animate on touch or click on iPhone, iPad and Mac. With Reduce Motion they briefly fade.
+
 - **A look of its own.** Every screen of the iPhone, iPad and Mac app is drawn with Screon's own controls, icons, sheets, menus and animations
   (`Sources/DesignKit`); nothing uses the system's lists, buttons or symbols any more. Graphite, black and white, so the orb is the only thing with a colour; green, amber and red only for a state.
   A light and a dark theme to choose from. The orb looks exactly as before, on neutral black.

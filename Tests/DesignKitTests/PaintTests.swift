@@ -80,6 +80,33 @@ struct IconTests {
         }
     }
 
+    @Test(arguments: Icon.allCases)
+    func movingPartsPreserveTheRestingIcon(_ icon: Icon) throws {
+        let source = try #require(IconPaths.all[icon.rawValue])
+        let art = try #require(IconArtwork(icon: icon, strokes: source.stroke, fills: source.fill,
+                                           motion: source.motion, moving: source.moving))
+        var changed = false
+        for fill in [false, true] {
+            var original = Path()
+            for data in fill ? source.fill : source.stroke {
+                original.addPath(try #require(IconLibrary.parse(data)))
+            }
+            #expect(art.path(fill: fill, progress: 1) == original)
+            let frame = art.path(fill: fill, progress: 0.25)
+            if frame != original { changed = true }
+            if !frame.isEmpty { #expect(frame.boundingRect.width.isFinite && frame.boundingRect.height.isFinite) }
+        }
+        #expect(changed)
+    }
+
+    @Test func badMotionDataIsRefused() {
+        #expect(IconMotion(rawValue: "unknown") == nil)
+        for moving in [[], [-1], [1], [0, 0]] {
+            #expect(IconArtwork(icon: .check, strokes: ["M1 1L2 2"], fills: [],
+                                motion: .draw, moving: moving) == nil)
+        }
+    }
+
     @Test func badPathDataIsRefused() {
         for data in ["", "M", "M 1", "L 1 x", "M 1 2 A 3 3 0 0 0 4 4", "1 2 3", "M nan 2", "M 1 2 C 1 2 3", "Z 4"] {
             #expect(IconLibrary.parse(data) == nil, "\(data)")

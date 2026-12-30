@@ -3,6 +3,16 @@
 Updated: 2026-12-22. The app is named **Screon**, version **1.0.0** (build 6), and its bundle id is `com.ledinhcuong.screon`.
 Updated: 2026-10-16 (0.3.0 build 7, TestFlight beta with App Mode). The app is named **Screon** and its bundle id is `com.ledinhcuong.screon`.
 
+## Press animations (2026-12-30)
+
+- Reviewed all 82 icons together in a temporary DesignKit `KeyCap` gallery on iPhone 14 and iPad (A16) simulators running iOS/iPadOS 26.5.
+  Checked light and dark appearance, short presses, repeated presses before settling, and the fade in dark appearance with Reduce Motion enabled.
+  The gallery drove press state programmatically. In Screon, tapped Settings from the empty iPad list and inspected the dark sheet.
+- All four `DesignShotsUITests` passed on the iPhone simulator with the mock server. Inspected the light empty list, Settings, computer actions,
+  session key bar and control options. The 1,684 package tests passed, including the icon and frozen orb suites. Both unsigned app builds passed.
+- No physical devices, live Mac connections, Mac helper interaction, VoiceOver session, Vietnamese layout review or bright and dark remote desktops
+  were checked for this change. Individual controls were not exhaustively tapped.
+
 ## Localization
 
 English is the source language of all UI strings (in code, tests and docs); Vietnamese is a translation kept in the `vi.lproj` string tables. Test and measurement entries below quote the UI wording in English. The rules (the `tr(...)` helper, table locations, forced language in tests) are in `.claude/rules/localization.md`. Some UI strings below were quoted from the earlier Vietnamese wording and are given here in English; check the `vi.lproj` tables for the exact current text.

@@ -174,6 +174,7 @@ struct RowPress: ButtonStyle {
         configuration.label
             .background(configuration.isPressed ? Paint.pressed.color : isHovered ? Paint.hovered.color : .clear)
             .onHover { isHovered = $0 }
+            .environment(\.iconPressed, configuration.isPressed)
             .pressHaptic(configuration.isPressed)
     }
 }
