@@ -101,9 +101,12 @@ struct SessionView: View {
     @State private var toolbarFrame = CGRect.zero
     @State private var keyBarFrame = CGRect.zero
     @State private var bannerFrame = CGRect.zero
+    @State private var thumbPadFrame = CGRect.zero
+    @State private var consoleFrames: [CGRect] = []
     /// The toolbar collapses into a small pill to make room for the Mac screen. Starts collapsed on a phone (`DeviceProfile`).
     @State private var isToolbarCollapsed: Bool
     @State private var showsSettings = false
+    @State private var showsConsoleSettings = false
     /// Width of the window (points): an iPad app in Slide Over or a narrow Split View gets the phone layout.
     @State private var windowWidth = 0.0
 
@@ -118,7 +121,9 @@ struct SessionView: View {
     }
 
     private var excludedRegions: [CGRect] {
-        [toolbarFrame, keyBarFrame, bannerFrame].filter { $0 != .zero }.map { $0.insetBy(dx: -12, dy: -12) }
+        ([toolbarFrame, keyBarFrame, bannerFrame, thumbPadFrame] + consoleFrames)
+            .filter { $0 != .zero }
+            .map { $0.insetBy(dx: -12, dy: -12) }
     }
 
     /// The toolbar floats at the top centre. DEBUG UI tests can move it with `SCREON_TOOLBAR_ALIGN=trailing`: XCUITest's `twoFingerTap()`
@@ -132,18 +137,22 @@ struct SessionView: View {
     }
 
     private var isCompactWindow: Bool { DeviceProfile.isCompact(windowWidth: windowWidth) }
+    private var isWideWindow: Bool { DeviceProfile.isWide(windowWidth: windowWidth) }
 
     /// The sidebar the user chose, unless the window is phone-sized: then its keys move to the extra-keys bar.
     private var sidebarPosition: SidebarPosition { isCompactWindow ? .hidden : controller.sidebarPosition }
 
     private var showsSidebar: Bool { sidebarPosition != .hidden }
+    private var showsWideThumbPad: Bool {
+        isWideWindow && acceptsInput && !controller.console.isConsoleModeActive && !controller.isKeyBarVisible
+    }
 
     var body: some View {
         // The sidebar sits beside the Mac screen (not on top of it): the Mac screen shrinks to fit the rest, like Sidecar.
         HStack(spacing: 0) {
-            if sidebarPosition == .leading { Sidebar(controller: controller, name: name) }
+            if sidebarPosition == .leading { Sidebar(controller: controller, name: name, isWide: isWideWindow) }
             screenArea
-            if sidebarPosition == .trailing { Sidebar(controller: controller, name: name) }
+            if sidebarPosition == .trailing { Sidebar(controller: controller, name: name, isWide: isWideWindow) }
         }
         .background(.black)
         .onGeometryChange(for: Double.self) { $0.size.width } action: { windowWidth = $0 }
@@ -156,8 +165,25 @@ struct SessionView: View {
         .onChange(of: controller.isKeyBarVisible) { _, visible in
             if !visible { keyBarFrame = .zero } // the old frame must not block touches to the remote screen
         }
+        .onChange(of: showsWideThumbPad) { _, visible in
+            if !visible { thumbPadFrame = .zero }
+        }
+        .onChange(of: controller.console.isConsoleModeActive) { _, active in
+            controller.syncConsoleGestureState()
+            if !active { consoleFrames = [] }
+        }
         .panel(isPresented: $showsSettings, title: Text("Options")) {
-            SessionSettingsView(controller: controller, hasSidebar: !isCompactWindow) { showsSettings = false }
+            SessionSettingsView(
+                controller: controller,
+                hasSidebar: !isCompactWindow,
+                onOpenConsoleSettings: {
+                    showsSettings = false
+                    showsConsoleSettings = true
+                }
+            ) { showsSettings = false }
+        }
+        .panel(isPresented: $showsConsoleSettings, title: Text("Console")) {
+            ConsoleSettingsView(console: controller.console) { showsConsoleSettings = false }
         }
         .alwaysDark()
         .hostsOverlays()
@@ -218,11 +244,27 @@ struct SessionView: View {
                         .claimingTouches(frame: $keyBarFrame)
                         .padding(.bottom, 4)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else if showsWideThumbPad {
+                    WideThumbPad(controller: controller)
+                        .claimingTouches(frame: $thumbPadFrame)
+                        .frame(maxWidth: .infinity, alignment: sidebarPosition == .trailing ? .leading : .trailing)
+                        .padding(.bottom, 10)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .padding(.horizontal, 12)
             .animation(Motion.surface, value: controller.clipboard.notice)
             .animation(Motion.surface, value: controller.isKeyBarVisible)
+            .animation(Motion.surface, value: showsWideThumbPad)
+            if controller.console.isConsoleModeActive, acceptsInput {
+                ConsoleOverlayView(
+                    console: controller.console,
+                    onOpenSettings: { showsConsoleSettings = true },
+                    onClose: { controller.console.setConsoleModeActive(false) },
+                    onFramesChange: { consoleFrames = $0 }
+                )
+                .transition(.opacity)
+            }
         }
     }
 
@@ -331,6 +373,14 @@ struct SessionView: View {
                 .disabled(!acceptsInput)
                 .accessibilityLabel("Drag lock")
                 .accessibilityAddTraits(controller.isDragLocked ? .isSelected : [])
+            if !showsSidebar {
+                Button { controller.console.toggleConsoleMode() } label: { IconView(.gamepad) }
+                    .buttonStyle(RoundStyle(isSelected: controller.console.isConsoleModeActive))
+                    .disabled(!acceptsInput)
+                    .accessibilityLabel("Console mode")
+                    .accessibilityAddTraits(controller.console.isConsoleModeActive ? .isSelected : [])
+                    .accessibilityIdentifier("toolbar-console-button")
+            }
             optionsButton
         }
         .padding(.horizontal, 6)

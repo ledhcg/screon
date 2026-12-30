@@ -55,6 +55,13 @@ public struct DeviceProfile: Equatable, Sendable {
         windowWidth > 0 && windowWidth < compactWidth
     }
 
+    /// Windows at least this wide (points) get the wide two-handed iPad session layout (thumb-reachable edge controls).
+    public static let wideWidth = 760.0
+
+    public static func isWide(windowWidth: Double) -> Bool {
+        windowWidth >= wideWidth
+    }
+
     /// Phone: trackpad (the finger never covers what it points at, and small targets are reachable). Others: direct touch.
     public var defaultTouchMode: TouchMode {
         kind == .phone ? .trackpad : .directTouch

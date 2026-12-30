@@ -31,6 +31,8 @@ enum PencilDoubleTapAction: String, CaseIterable, Sendable {
 struct Sidebar: View {
     let controller: SessionController
     let name: String
+    /// In wide iPad windows (`>= 760 pt`), modifier keys anchor to the lower half within natural thumb reach.
+    var isWide = false
 
     static let width: CGFloat = 60
 
@@ -47,27 +49,15 @@ struct Sidebar: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            ForEach(Self.modifiers, id: \.0) { modifier, symbol, label in
-                ModifierKeyButton(
-                    symbol: symbol, label: label, state: controller.modifierStates[modifier] ?? .up, isEnabled: acceptsInput,
-                    onDown: { controller.modifierTouchDown(modifier) }, onUp: { controller.modifierTouchUp(modifier) }
-                )
+            if isWide {
+                utilityControls
+                Spacer(minLength: 8)
+                thumbControls
+            } else {
+                thumbControls
+                Spacer(minLength: 8)
+                utilityControls
             }
-            Rectangle().fill(.paint(.line)).frame(width: 28, height: 1).padding(.vertical, 4)
-            SidebarButton(label: String(localized: "Undo"), icon: .undo) { controller.undo() }
-                .disabled(!acceptsInput)
-            SidebarButton(label: "Escape", text: "esc") { controller.press(.escape) }
-                .disabled(!acceptsInput)
-            Spacer(minLength: 8)
-            SidebarButton(label: String(localized: "Keyboard"), icon: .keyboard, isSelected: controller.isKeyboardVisible) {
-                controller.toggleKeyboard()
-            }
-            .disabled(!acceptsInput)
-            SidebarButton(label: String(localized: "Extra keys"), icon: .extraKeys, isSelected: controller.isKeyBarVisible) {
-                controller.toggleKeyBar()
-            }
-            .disabled(!acceptsInput)
-            SidebarButton(label: String(localized: "Disconnect from \(name)"), icon: .close, isDestructive: true) { controller.disconnect() }
         }
         .padding(.vertical, 12)
         .frame(width: Self.width)
@@ -77,6 +67,65 @@ struct Sidebar: View {
             Rectangle().fill(.paint(.rim)).frame(width: 1).ignoresSafeArea() // the edge toward the Mac screen
         }
         .alwaysDark()
+    }
+
+    @ViewBuilder
+    private var thumbControls: some View {
+        if isWide {
+            SidebarButton(label: String(localized: "Undo"), icon: .undo) { controller.undo() }
+                .disabled(!acceptsInput)
+            SidebarButton(label: "Escape", text: "esc") { controller.press(.escape) }
+                .disabled(!acceptsInput)
+            Rectangle().fill(.paint(.line)).frame(width: 28, height: 1).padding(.vertical, 4)
+        }
+        ForEach(Self.modifiers, id: \.0) { modifier, symbol, label in
+            ModifierKeyButton(
+                symbol: symbol, label: label, state: controller.modifierStates[modifier] ?? .up, isEnabled: acceptsInput,
+                onDown: { controller.modifierTouchDown(modifier) }, onUp: { controller.modifierTouchUp(modifier) }
+            )
+        }
+        if !isWide {
+            Rectangle().fill(.paint(.line)).frame(width: 28, height: 1).padding(.vertical, 4)
+            SidebarButton(label: String(localized: "Undo"), icon: .undo) { controller.undo() }
+                .disabled(!acceptsInput)
+            SidebarButton(label: "Escape", text: "esc") { controller.press(.escape) }
+                .disabled(!acceptsInput)
+        }
+    }
+
+    @ViewBuilder
+    private var utilityControls: some View {
+        if isWide {
+            SidebarButton(label: String(localized: "Disconnect from \(name)"), icon: .close, isDestructive: true) { controller.disconnect() }
+            SidebarButton(label: String(localized: "Keyboard"), icon: .keyboard, isSelected: controller.isKeyboardVisible) {
+                controller.toggleKeyboard()
+            }
+            .disabled(!acceptsInput)
+            SidebarButton(label: String(localized: "Extra keys"), icon: .extraKeys, isSelected: controller.isKeyBarVisible) {
+                controller.toggleKeyBar()
+            }
+            .disabled(!acceptsInput)
+            SidebarButton(label: String(localized: "Console mode"), icon: .gamepad, isSelected: controller.console.isConsoleModeActive) {
+                controller.console.toggleConsoleMode()
+            }
+            .disabled(!acceptsInput)
+            .accessibilityIdentifier("sidebar-console-button")
+        } else {
+            SidebarButton(label: String(localized: "Keyboard"), icon: .keyboard, isSelected: controller.isKeyboardVisible) {
+                controller.toggleKeyboard()
+            }
+            .disabled(!acceptsInput)
+            SidebarButton(label: String(localized: "Extra keys"), icon: .extraKeys, isSelected: controller.isKeyBarVisible) {
+                controller.toggleKeyBar()
+            }
+            .disabled(!acceptsInput)
+            SidebarButton(label: String(localized: "Console mode"), icon: .gamepad, isSelected: controller.console.isConsoleModeActive) {
+                controller.console.toggleConsoleMode()
+            }
+            .disabled(!acceptsInput)
+            .accessibilityIdentifier("sidebar-console-button")
+            SidebarButton(label: String(localized: "Disconnect from \(name)"), icon: .close, isDestructive: true) { controller.disconnect() }
+        }
     }
 }
 

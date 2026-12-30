@@ -636,3 +636,24 @@ code on a wide-gamut or 120 Hz display. The software camera is a model, not a me
 
 Not yet verified: the new look on a real iPhone or iPad, and on a real Mac beyond the Overview page; VoiceOver, Increase Contrast and Reduce Motion on a device; Vietnamese in the iOS app (it ships in English only);
 the opening of the scanner with a real camera; the menu bar panel of the real Mac app and its idle cost.
+
+## iPad wide-window control and Console Mode (2026-12-30)
+
+Design document: `docs/ipad-control-plan.md`.
+
+| Verified | Evidence |
+|---|---|
+| Stick dead zone, radial clamp, power curve, axis hysteresis (including diagonals), ref-counted overlapping bindings, continuous pointer/scroll ticks, look pad delta, untrusted JSON profile bounds & fallback | `ConsoleEngineTests` (InputKit, Swift Testing) |
+| Every key press has exactly one matching release across all teardown cases (mode close, preset change, controller disconnect, session disconnect/reconnect, background, focus loss, view-only) and Console Mode sends nothing in view-only | `ConsoleEngineTests.everyPressHasExactlyOneReleaseAcrossAllTeardownCases` |
+| External held mouse button combines with pointer movement and clears on `releaseAll()` | `ConsoleEngineTests.externalMouseButtonCombinesWithPointerMovementAndReleasesCleanly` |
+| Three-finger swipes map to `⌃↑` (Mission Control), `⌃↓` (Application Windows), `⌃→` / `⌃←` (Spaces), ignore short/diagonal swipes, and fire once per gesture | `ThreeFingerSwipeTests` |
+| All new views follow Graphite Monochrome (`DesignRulesTests`), all 85 icons parse (`IconTests`), and Vietnamese tables stay complete (`LocalizationTests`) | `swift test` |
+| On-screen Console Mode end to end on iPad Pro 11-inch simulator (buttons A/B without auto-repeat, trigger R2 left click, diagonal left stick W+D, Menu Escape, preset switch to Arrow keys, clean exit, zero stuck keys/buttons) | `run_console_test.sh` + `verify_console.py`: `CONSOLE: ALL MATCH` (12 key events, 2 pointer events) |
+| Existing iPad and iPhone input, Apple gestures (message 23), and thumb-anchored sidebar | `run_input_test.sh` (iPad & iPhone: 13/13 `ALL MATCH`), `run_gesture_test.sh` (iPad: `ALL MATCH`), `SidebarUITests` + `verify_sidebar.py` (iPad: `SIDEBAR: ALL MATCH`) |
+| Wide iPad layout inspected visually on iPad Pro 11-inch simulator | screenshots, deleted after review |
+
+Not yet verified (needs a real iPad):
+- **Simultaneous multi-touch** across multiple on-screen console controls at once (e.g., holding Left Stick + Right Stick + R2 + A) and holding a thumb-pad mouse button or sidebar modifier while the other hand or Apple Pencil points (XCUITest cannot synthesize independent simultaneous touches).
+- **Physical game controller** (Xbox, PlayStation, MFi) connection, mapping, auto-hide of on-screen controls, and disconnect release on a real device.
+- **Three-finger swipes** on a real iPad screen against real iPadOS multitasking gestures.
+- **Vietnamese UI rendering** in the iOS app (the Xcode project currently ships English-only while keeping `vi.lproj/Localizable.strings` complete in the repo).

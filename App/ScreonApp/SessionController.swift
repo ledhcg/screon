@@ -68,8 +68,11 @@ final class SessionController {
     private(set) var pencilDoubleTapAction: PencilDoubleTapAction
     /// After the first pencil stroke, fingers only scroll and zoom (like Sidecar). Defaults to the system setting "Only Draw with Apple Pencil".
     private(set) var fingersOnlyScrollWithPencil: Bool
+    /// Three-finger swipes send macOS Mission Control / App Windows / Spaces shortcuts. Persisted between launches.
+    private(set) var threeFingerSwipes: Bool
 
     let clipboard: ClipboardBridge
+    let console: ConsoleController
     /// Picture quality mode, persisted between launches (`UserDefaults`).
     private(set) var qualityMode: QualityMode
     /// Briefly reconnecting to apply the new color depth (the user just changed the quality mode). Lets the banner say what is actually happening.
@@ -115,6 +118,7 @@ final class SessionController {
     static let touchModeKey = "touchMode"
     static let tapToDragKey = "tapToDrag"
     static let followPointerKey = "followPointerAtEdges"
+    static let threeFingerSwipesKey = "threeFingerSwipes"
 
     /// `UserDefaults` used for session settings. The debug build lets UI tests isolate it via `RFB_DEFAULTS_SUITE=<name>`, so the quality
     /// mode one test picks does not leak into another (each test uses its own name).
@@ -148,6 +152,7 @@ final class SessionController {
 
     init(clipboard: ClipboardBridge = ClipboardBridge(pasteboard: SystemPasteboard()), defaults: UserDefaults = .standard) {
         self.clipboard = clipboard
+        self.console = ConsoleController(defaults: defaults)
         self.defaults = defaults
         deviceProfile = .current
         touchMode = defaults.string(forKey: Self.touchModeKey).flatMap(TouchMode.init(storedValue:)) ?? deviceProfile.defaultTouchMode
@@ -164,7 +169,14 @@ final class SessionController {
             ?? .secondaryClick
         fingersOnlyScrollWithPencil = defaults.object(forKey: Self.pencilFingersKey) as? Bool
             ?? UIPencilInteraction.prefersPencilOnlyDrawing
+        threeFingerSwipes = defaults.object(forKey: Self.threeFingerSwipesKey) as? Bool ?? (deviceProfile.kind == .pad)
         currentMaxFramesPerSecond = qualityMode.initialMaxFramesPerSecond
+        console.onIntents = { [weak self] intents in
+            self?.sendUserInput(intents)
+            self?.screenView?.pointerMovedElsewhere(intents)
+        }
+        console.remoteSizeProvider = { [weak self] in self?.screenView?.remoteScreenSize ?? .zero }
+        console.pointerProvider = { [weak self] in self?.screenView?.currentRemotePointer }
         #if DEBUG
         let environment = ProcessInfo.processInfo.environment
         dropsInputForTesting = environment["RFB_DROP_INPUT"] == "1"
@@ -173,6 +185,8 @@ final class SessionController {
         if let value = environment["RFB_SMOOTH_SCROLL"] { smoothScroll = value == "1" }
         if environment["RFB_PINCH_TO_MAC"] == "1" { pinchSendsToMac = true }
         if let position = environment["RFB_SIDEBAR"].flatMap(SidebarPosition.init(rawValue:)) { sidebarPosition = position }
+        if environment["RFB_CONSOLE"] == "1" { console.setConsoleModeActive(true) }
+        if let preset = environment["RFB_CONSOLE_PRESET"].flatMap(ConsolePreset.init(rawValue:)) { console.selectPreset(preset) }
         // UI tests tap at coordinates and expect direct touch whatever the device's default.
         if let mode = environment["RFB_TOUCH_MODE"].flatMap(TouchMode.init(storedValue:)) { touchMode = mode }
         if let mode = environment["RFB_QUALITY"].flatMap(QualityMode.init(rawValue:)) {
@@ -199,6 +213,7 @@ final class SessionController {
         view.onContentPresented = { [weak self] time, merged in self?.pacing.recordPresent(at: time, mergedUpdates: merged) }
         view.onModifierStatesChange = { [weak self] states in self?.modifierStates = states }
         view.fingersOnlyScrollWithPencil = fingersOnlyScrollWithPencil
+        view.threeFingerSwipesEnabled = threeFingerSwipes && !console.isConsoleModeActive
         view.onPencilDoubleTap = { [weak self] in self?.pencilDoubleTapped() }
         view.tapToDrag = tapToDrag
         view.followsPointerAtEdges = followsPointerAtEdges
@@ -269,6 +284,7 @@ final class SessionController {
     }
 
     func disconnect() {
+        console.releaseAll()
         screenView?.releaseAllInput() // release keys and mouse buttons before closing, so the Mac is not left with a stuck key
         task?.cancel()
         stopNetworkWatch()
@@ -296,6 +312,7 @@ final class SessionController {
     /// The app window lost focus (switched to another window of the same app, Stage Manager): the key and button releases would not reach
     /// this view, so release right now. The per-scene deactivate notification in `ScreonView` covers system focus changes; this covers SwiftUI scene phase.
     func sceneDidDeactivate() {
+        console.releaseAll()
         screenView?.releaseAllInput()
     }
 
@@ -316,6 +333,13 @@ final class SessionController {
         modifierStates = [:]
         isDragLocked = false
         keyHold = .off
+        #if DEBUG
+        let startsInConsole = ProcessInfo.processInfo.environment["RFB_CONSOLE"] == "1"
+        console.setConsoleModeActive(startsInConsole)
+        #else
+        console.setConsoleModeActive(false)
+        #endif
+        console.setViewOnly(false)
     }
 
     /// Open a session; when a session that was alive drops, wait and reopen according to `reconnectPolicy`.
@@ -377,6 +401,7 @@ final class SessionController {
                 if Task.isCancelled { return }
                 session = nil
                 clipboard.sessionEnded()
+                console.releaseAll()
                 screenView?.releaseAllInput() // clear old key/touch state (input was dropped because there is no session)
                 await current?.close()
                 // The user pressed Disconnect while closing: `disconnect()` already set the state, do not overwrite it.
@@ -442,6 +467,8 @@ final class SessionController {
     // MARK: - Background and network
 
     func appDidEnterBackground() {
+        console.releaseAll()
+        screenView?.releaseAllInput()
         backgroundedAt = Date()
     }
 
@@ -466,6 +493,7 @@ final class SessionController {
         guard let old = session else { return }
         // Release keys, buttons and sticky keys BEFORE closing (the session is still alive, so the releases still reach the Mac). After closing they would be dropped
         // while the UI already considers them released, and ⌘ could get stuck on the Mac.
+        console.releaseAll()
         screenView?.releaseAllInput()
         Task { await old.close() }
     }
@@ -585,6 +613,24 @@ final class SessionController {
         screenView?.modifierTouchUp(modifier)
     }
 
+    func mouseButtonDown(_ button: PointerButtons) {
+        screenView?.externalMouseButtonDown(button)
+    }
+
+    func mouseButtonUp(_ button: PointerButtons) {
+        screenView?.externalMouseButtonUp(button)
+    }
+
+    func setThreeFingerSwipes(_ enabled: Bool) {
+        threeFingerSwipes = enabled
+        defaults.set(enabled, forKey: Self.threeFingerSwipesKey)
+        screenView?.threeFingerSwipesEnabled = enabled && !console.isConsoleModeActive
+    }
+
+    func syncConsoleGestureState() {
+        screenView?.threeFingerSwipesEnabled = threeFingerSwipes && !console.isConsoleModeActive
+    }
+
     /// The sidebar Undo button: ⌘Z on the Mac (with ⇧ sticky it becomes ⌘⇧Z, redo).
     func undo() {
         screenView?.pressCommandChord("z")
@@ -621,9 +667,12 @@ final class SessionController {
     func setViewOnly(_ viewOnly: Bool) {
         guard viewOnly != isViewOnly else { return }
         if viewOnly {
+            console.setViewOnly(true)
             screenView?.releaseAllInput()
             if isKeyboardVisible { toggleKeyboard() }
             isKeyBarVisible = false
+        } else {
+            console.setViewOnly(false)
         }
         isViewOnly = viewOnly
         screenView?.acceptsRemoteInput = !viewOnly
