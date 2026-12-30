@@ -22,6 +22,10 @@ final class ConsoleUITests: XCTestCase {
         XCTAssertTrue(screen.waitForExistence(timeout: 30), "could not enter the session:\n\(app.debugDescription)")
         Thread.sleep(forTimeInterval: 2)
 
+        // A click on the Mac screen first: the console has to go on from there, and the look pad has to move the pointer away from it.
+        screen.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)).tap()
+        Thread.sleep(forTimeInterval: 1)
+
         // Open Console Mode from the sidebar (or toolbar on narrow screens).
         let sidebarConsole = app.buttons["sidebar-console-button"]
         let toolbarConsole = app.buttons["toolbar-console-button"]
@@ -52,7 +56,12 @@ final class ConsoleUITests: XCTestCase {
         buttonB.press(forDuration: 0.35)
         Thread.sleep(forTimeInterval: 0.3)
 
-        // 3. Tap R2 -> Left mouse button down/up.
+        // 3. Drag the look pad -> the pointer moves. Tap R2 -> left mouse button down/up right there.
+        let lookPad = app.otherElements["console-look-pad"]
+        XCTAssertTrue(lookPad.exists)
+        lookPad.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2))
+            .press(forDuration: 0.1, thenDragTo: lookPad.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.8)))
+        Thread.sleep(forTimeInterval: 0.3)
         buttonR2.tap()
         Thread.sleep(forTimeInterval: 0.3)
 

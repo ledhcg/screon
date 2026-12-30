@@ -95,6 +95,7 @@ final class ConsoleController {
 
     /// Releases every held key and mouse button immediately (disconnect, reconnect, background, focus loss, controller disconnect).
     func releaseAll() {
+        syncPointerFromScreenIfNeeded() // a held button is let go where the pointer is now
         emit(engine.releaseAll())
         clearVisualState()
     }
@@ -154,6 +155,7 @@ final class ConsoleController {
         }
         syncPointerFromScreenIfNeeded()
         emit(engine.setStick(stick, raw: raw, remoteSize: currentRemoteSize))
+        if raw != .zero { startDisplayLink() }
     }
 
     func applyLookDelta(dx: Double, dy: Double) {
@@ -173,7 +175,6 @@ final class ConsoleController {
         if active {
             syncPointerFromScreenIfNeeded()
             emit(engine.setEnabled(true))
-            startDisplayLink()
         } else {
             stopDisplayLink()
             emit(engine.setEnabled(false))
@@ -196,10 +197,12 @@ final class ConsoleController {
     }
 
     fileprivate func displayLinkTick(_ link: CADisplayLink) {
-        guard isEngineActive else {
+        // Only a stick that is held needs ticks: a controller lying on the table costs nothing.
+        guard isEngineActive, leftStickVisual != .zero || rightStickVisual != .zero else {
             stopDisplayLink()
             return
         }
+        syncPointerFromScreenIfNeeded()
         let dt = lastTickTimestamp.map { link.targetTimestamp - $0 } ?? link.duration
         lastTickTimestamp = link.targetTimestamp
         let intents = engine.tick(dt: dt, remoteSize: currentRemoteSize)
@@ -238,15 +241,17 @@ final class ConsoleController {
         attachedController = controller
         physicalControllerName = controller.vendorName ?? String(localized: "Game controller")
 
+        // The handlers run on `handlerQueue`, the main queue unless changed. Handling each event right there keeps presses and releases in order.
+        controller.handlerQueue = .main
         func bindButton(_ input: GCControllerButtonInput, to button: ConsoleButton) {
             input.pressedChangedHandler = { [weak self] _, _, pressed in
-                Task { @MainActor [weak self] in self?.setButton(button, isDown: pressed) }
+                MainActor.assumeIsolated { self?.setButton(button, isDown: pressed) }
             }
         }
         func bindTrigger(_ input: GCControllerButtonInput, to button: ConsoleButton) {
             input.valueChangedHandler = { [weak self] _, value, pressed in
                 let isDown = pressed || value >= Self.triggerThreshold
-                Task { @MainActor [weak self] in self?.setButton(button, isDown: isDown) }
+                MainActor.assumeIsolated { self?.setButton(button, isDown: isDown) }
             }
         }
 
@@ -268,17 +273,17 @@ final class ConsoleController {
             let down = dpad.down.isPressed
             let left = dpad.left.isPressed
             let right = dpad.right.isPressed
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 self?.setDPad(up: up, down: down, left: left, right: right)
             }
         }
         pad.leftThumbstick.valueChangedHandler = { [weak self] _, x, y in
             let vector = StickVector(x: Double(x), y: Double(y))
-            Task { @MainActor [weak self] in self?.setStick(.left, raw: vector) }
+            MainActor.assumeIsolated { self?.setStick(.left, raw: vector) }
         }
         pad.rightThumbstick.valueChangedHandler = { [weak self] _, x, y in
             let vector = StickVector(x: Double(x), y: Double(y))
-            Task { @MainActor [weak self] in self?.setStick(.right, raw: vector) }
+            MainActor.assumeIsolated { self?.setStick(.right, raw: vector) }
         }
 
         syncEngineActivation()
@@ -304,9 +309,7 @@ final class ConsoleController {
     }
 
     private func syncPointerFromScreenIfNeeded() {
-        if let point = pointerProvider?(), !engine.hasHeldInput {
-            engine.syncPointer(point)
-        }
+        if let point = pointerProvider?() { engine.syncPointer(point) }
     }
 
     private func clearVisualState() {

@@ -236,3 +236,46 @@ struct ConsoleEngineTests {
         #expect(mapper.externalButtons.isEmpty)
     }
 }
+
+/// The console and the finger share one Mac pointer.
+@Suite("Console and touch pointer")
+struct ConsolePointerTests {
+    private struct Screen: RemoteCoordinateSpace {
+        var remoteSize = CGSize(width: 1920, height: 1080)
+        var pointsPerRemotePixel = 1.0
+        func remotePixel(forView point: CGPoint, clamped: Bool) -> (x: Int, y: Int)? { (Int(point.x), Int(point.y)) }
+    }
+
+    @Test func touchContinuesWhereTheConsoleLeftThePointer() {
+        var mapper = TouchMapper(policy: TouchPolicy(mode: .trackpad), initialPointer: (10, 10))
+        mapper.pointerMoved(to: RemotePoint(x: 500.7, y: 400.2), buttons: [], in: Screen())
+        #expect(mapper.pointer == (500, 400))
+        mapper.pointerMoved(to: RemotePoint(x: 1e300, y: -5), buttons: [], in: Screen())
+        #expect(mapper.pointer == (1919, 0))
+        mapper.pointerMoved(to: RemotePoint(x: .nan, y: 5), buttons: [], in: Screen())
+        #expect(mapper.pointer == (1919, 0))
+    }
+
+    @Test func aFingerCarriesTheButtonTheConsoleHolds() {
+        var mapper = TouchMapper(policy: TouchPolicy(mode: .directTouch), initialPointer: (10, 10))
+        mapper.pointerMoved(to: RemotePoint(x: 50, y: 50), buttons: .left, in: Screen())
+        #expect(mapper.handle(.hover(CGPoint(x: 80, y: 90)), in: Screen(), isZoomed: false).intents
+            == [.pointer(at: RemotePoint(x: 80, y: 90), buttons: .left, modifiers: nil)])
+        mapper.pointerMoved(to: RemotePoint(x: 80, y: 90), buttons: [], in: Screen())
+        #expect(mapper.releaseAll().isEmpty)
+    }
+
+    /// Syncing back the whole pixel must not eat the fraction, or a slow stick would never move the pointer.
+    @Test func aSlowStickStillMoves() {
+        var engine = ConsoleEngine(profile: .preset(.wasdMouse), isEnabled: true)
+        let size = CGSize(width: 1920, height: 1080)
+        engine.syncPointer(RemotePoint(x: 100, y: 100))
+        for _ in 0..<10 {
+            _ = engine.applyLookDelta(dx: 0.2, dy: 0, remoteSize: size)
+            engine.syncPointer(RemotePoint(x: engine.pointer.x.rounded(.down), y: engine.pointer.y.rounded(.down)))
+        }
+        #expect(engine.pointer.x > 102)
+        engine.syncPointer(RemotePoint(x: 700, y: 300))
+        #expect(engine.pointer == RemotePoint(x: 700, y: 300))
+    }
+}

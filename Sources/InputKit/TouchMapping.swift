@@ -135,7 +135,9 @@ public struct TouchMapper: Sendable {
     /// Mouse buttons currently held by an external control (for example the iPad thumb pad) so the other hand or Apple Pencil can point/drag.
     public private(set) var externalButtons: PointerButtons = []
     private var buttons: PointerButtons = []
-    private var effectiveButtons: PointerButtons { buttons.union(externalButtons) }
+    /// Buttons held by whoever moves the pointer beside this mapper (Console Mode), see `pointerMoved(to:buttons:in:)`.
+    private var buttonsElsewhere: PointerButtons = []
+    private var effectiveButtons: PointerButtons { buttons.union(externalButtons).union(buttonsElsewhere) }
     private var lastLocation: CGPoint?
     private var scrollAccumulator = CGPoint.zero
     private var isDragging = false
@@ -233,9 +235,18 @@ public struct TouchMapper: Sendable {
     /// Releases every held button (when a gesture is cancelled, on backgrounding, on disconnect) so the Mac is not left with a stuck mouse button.
     public mutating func releaseAll() -> [InputIntent] {
         let hadButtons = !effectiveButtons.isEmpty
-        defer { buttons = []; externalButtons = []; isDragging = false; isDragLocked = false; lastLocation = nil; scrollAccumulator = .zero }
+        defer { buttons = []; externalButtons = []; buttonsElsewhere = []; isDragging = false; isDragLocked = false; lastLocation = nil; scrollAccumulator = .zero }
         guard hadButtons else { return [] }
         return [.pointer(at: RemotePoint(x: Double(pointer.x), y: Double(pointer.y)), buttons: [], modifiers: nil)]
+    }
+
+    /// Something beside this mapper (Console Mode) has already sent the pointer to `point` with `held` down. From here on gestures start there, and
+    /// carry those buttons along instead of letting go of them.
+    public mutating func pointerMoved(to point: RemotePoint, buttons held: PointerButtons, in space: some RemoteCoordinateSpace) {
+        let width = Double(space.remoteSize.width), height = Double(space.remoteSize.height)
+        guard point.x.isFinite, point.y.isFinite, width >= 1, height >= 1 else { return }
+        pointer = (Int(min(max(point.x, 0), width - 1)), Int(min(max(point.y, 0), height - 1)))
+        buttonsElsewhere = held
     }
 
     /// Presses a mouse button held by an external control (such as the iPad lower-edge thumb pad) so the other hand or Pencil can point/drag.

@@ -4,7 +4,7 @@
 Asserts:
   1. Space (0x20) pressed and released (button A in WASD + Mouse).
   2. 'c' (0x63) pressed and released exactly once while held (no auto-repeat).
-  3. Left mouse button pressed and released (trigger R2).
+  3. The look pad moves the pointer away from the click made by touch before, and trigger R2 clicks where the look pad left it.
   4. Escape (0xFF1B) pressed and released (Menu button).
   5. 'x' (0x78) pressed and released after switching to Arrow keys preset.
   6. Every key press is matched by exactly one release (no stuck keys), and no mouse button stays held.
@@ -38,10 +38,18 @@ def main():
     if not has_pair(KEY_X):
         failures.append("'x'↓ 'x'↑ (button B in Arrow keys preset) not seen")
 
-    # Left click down then up from R2.
-    saw_left_down = any(e["buttons"] & 1 for e in pointers)
-    if not saw_left_down:
-        failures.append("Left mouse button down (trigger R2) not seen")
+    # Presses of the left button: the touch before Console Mode, then R2.
+    presses = [i for i, e in enumerate(pointers) if e["buttons"] & 1 and (i == 0 or not pointers[i - 1]["buttons"] & 1)]
+    if len(presses) != 2:
+        failures.append(f"expected two left clicks (touch, trigger R2), saw {len(presses)}")
+    else:
+        def spot(event):
+            return event["x"], event["y"]
+        touch, trigger = (pointers[i] for i in presses)
+        if spot(touch) == spot(trigger):
+            failures.append(f"the look pad did not move the pointer: both clicks at {spot(touch)}")
+        if spot(trigger) != spot(pointers[presses[1] - 1]):
+            failures.append(f"R2 clicked at {spot(trigger)}, the pointer was at {spot(pointers[presses[1] - 1])}")
     if pointers and pointers[-1]["buttons"] != 0:
         failures.append(f"Stuck mouse buttons at end of log: {pointers[-1]['buttons']}")
 

@@ -54,9 +54,11 @@ public struct ConsoleEngine: Sendable, Equatable {
     /// Whether any key or mouse button is currently held down.
     public var hasHeldInput: Bool { !heldKeyOrder.isEmpty || !heldMouseButtons.isEmpty }
 
-    /// Syncs the pointer position when the user moves the cursor outside Console Mode.
+    /// Syncs the pointer position when the user moves the cursor outside Console Mode. The same pixel changes nothing: slow movement lives in
+    /// the fraction.
     public mutating func syncPointer(_ point: RemotePoint) {
         guard point.x.isFinite, point.y.isFinite else { return }
+        if hasPointer, floor(pointer.x) == floor(point.x), floor(pointer.y) == floor(point.y) { return }
         pointer = point
         hasPointer = true
     }

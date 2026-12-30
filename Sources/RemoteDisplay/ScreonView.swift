@@ -800,6 +800,22 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         sendPointer(touchMapper.externalButtonUp(button))
     }
 
+    /// Console Mode has sent these: the drawn cursor, the visible part of the screen and the next touch follow its pointer.
+    public func pointerMovedElsewhere(_ intents: [InputIntent]) {
+        var hasMoved = false
+        for intent in intents {
+            switch intent {
+            case .pointer(let point, let buttons, _): touchMapper.pointerMoved(to: point, buttons: buttons, in: geometry)
+            case .scroll(let point, let buttons, _, _, _, _, _): touchMapper.pointerMoved(to: point, buttons: buttons, in: geometry)
+            default: continue
+            }
+            hasMoved = true
+        }
+        guard hasMoved else { return }
+        requestFrame()
+        revealPointer()
+    }
+
     /// Current remote screen dimensions in pixels, for Console Mode pointer clamping.
     public var remoteScreenSize: CGSize { geometry.remoteSize }
 

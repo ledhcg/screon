@@ -171,7 +171,10 @@ final class SessionController {
             ?? UIPencilInteraction.prefersPencilOnlyDrawing
         threeFingerSwipes = defaults.object(forKey: Self.threeFingerSwipesKey) as? Bool ?? (deviceProfile.kind == .pad)
         currentMaxFramesPerSecond = qualityMode.initialMaxFramesPerSecond
-        console.onIntents = { [weak self] intents in self?.sendUserInput(intents) }
+        console.onIntents = { [weak self] intents in
+            self?.sendUserInput(intents)
+            self?.screenView?.pointerMovedElsewhere(intents)
+        }
         console.remoteSizeProvider = { [weak self] in self?.screenView?.remoteScreenSize ?? .zero }
         console.pointerProvider = { [weak self] in self?.screenView?.currentRemotePointer }
         #if DEBUG
