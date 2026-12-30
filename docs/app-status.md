@@ -3,7 +3,17 @@
 Updated: 2026-12-22. The app is named **Screon**, version **1.0.0** (build 6), and its bundle id is `com.ledinhcuong.screon`.
 Updated: 2026-10-16 (0.3.0 build 7, TestFlight beta with App Mode). The app is named **Screon** and its bundle id is `com.ledinhcuong.screon`.
 
-## Press animations (2026-12-30)
+## Per-part icon motion (2026-12-30)
+
+- Reviewed the revised 82 icons in a temporary dark iPad (A16) simulator gallery on iPadOS 18.5. The gallery triggered the same
+  press environment as the controls, first together and then by row. Checked all 82 icon regions for motion in the recording.
+  A separate path rendering showed the same motions at normal and half speed.
+- Compared the original stroke and fill commands with the new parts. Tested 40 positions per icon inside the grid, exact resting paths,
+  and invalid path selections and timing. All 1,684 package tests and both unsigned app builds passed.
+- This pass did not repeat the iPhone, light theme, Reduce Motion or mock-session UI checks below. No physical device,
+  live Mac connection or interactive Mac helper check.
+
+## Initial press animations (2026-12-30)
 
 - Reviewed all 82 icons together in a temporary DesignKit `KeyCap` gallery on iPhone 14 and iPad (A16) simulators running iOS/iPadOS 26.5.
   Checked light and dark appearance, short presses, repeated presses before settling, and the fade in dark appearance with Reduce Motion enabled.

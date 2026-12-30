@@ -83,8 +83,8 @@ struct IconTests {
     @Test(arguments: Icon.allCases)
     func movingPartsPreserveTheRestingIcon(_ icon: Icon) throws {
         let source = try #require(IconPaths.all[icon.rawValue])
-        let art = try #require(IconArtwork(icon: icon, strokes: source.stroke, fills: source.fill,
-                                           motion: source.motion, moving: source.moving))
+        let art = try #require(IconArtwork(strokes: source.stroke, fills: source.fill,
+                                           motion: source.motion))
         var changed = false
         for fill in [false, true] {
             var original = Path()
@@ -92,18 +92,29 @@ struct IconTests {
                 original.addPath(try #require(IconLibrary.parse(data)))
             }
             #expect(art.path(fill: fill, progress: 1) == original)
-            let frame = art.path(fill: fill, progress: 0.25)
-            if frame != original { changed = true }
-            if !frame.isEmpty { #expect(frame.boundingRect.width.isFinite && frame.boundingRect.height.isFinite) }
+            for tick in 0..<40 {
+                let frame = art.path(fill: fill, progress: Double(tick) / 40)
+                if frame != original { changed = true }
+                if !frame.isEmpty {
+                    let box = frame.cgPath.boundingBoxOfPath
+                    #expect(CGRect(x: 1, y: 1, width: 22, height: 22).contains(box), "\(icon) at \(tick): \(box)")
+                }
+            }
         }
         #expect(changed)
     }
 
     @Test func badMotionDataIsRefused() {
-        #expect(IconMotion(rawValue: "unknown") == nil)
+        #expect(IconTrack.Curve(rawValue: "unknown") == nil)
+        for tracks: [IconTrack] in [
+            [], [.init(.draw, parts: [0], time: 0.5...0.5)],
+            [.init(.draw, parts: [0]), .init(.draw, parts: [0])],
+        ] {
+            #expect(IconArtwork(strokes: ["M1 1L2 2"], fills: [], motion: tracks) == nil)
+        }
         for moving in [[], [-1], [1], [0, 0]] {
-            #expect(IconArtwork(icon: .check, strokes: ["M1 1L2 2"], fills: [],
-                                motion: .draw, moving: moving) == nil)
+            #expect(IconArtwork(strokes: ["M1 1L2 2"], fills: [],
+                                motion: [IconTrack(.draw, parts: moving)]) == nil)
         }
     }
 

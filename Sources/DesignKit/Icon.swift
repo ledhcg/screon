@@ -110,8 +110,8 @@ final class IconLibrary: Sendable {
         var strokes: [Icon: Path] = [:], fills: [Icon: Path] = [:]
         for icon in Icon.allCases {
             guard let source = IconPaths.all[icon.rawValue],
-                  let art = IconArtwork(icon: icon, strokes: source.stroke, fills: source.fill,
-                                        motion: source.motion, moving: source.moving) else { continue }
+                  let art = IconArtwork(strokes: source.stroke, fills: source.fill,
+                                        motion: source.motion) else { continue }
             artwork[icon] = art
             strokes[icon] = art.path(fill: false, progress: 1)
             fills[icon] = art.path(fill: true, progress: 1)

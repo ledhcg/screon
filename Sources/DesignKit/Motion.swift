@@ -14,7 +14,7 @@ public enum Motion {
 
     /// One press cycle, including the return to rest.
     static func iconCycle(reduce: Bool) -> LinearKeyframe<Double> {
-        LinearKeyframe(1, duration: reduce ? 0.15 : 0.32, timingCurve: reduce ? .easeOut : .easeInOut)
+        LinearKeyframe(1, duration: reduce ? 0.15 : 0.42, timingCurve: reduce ? .easeOut : .linear)
     }
 
     public static func when(_ reduce: Bool, _ animation: Animation) -> Animation { reduce ? fade : animation }

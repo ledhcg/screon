@@ -46,15 +46,18 @@ change for looks. The guide ring around it is neutral. Nothing is drawn over it,
 | Use | `Motion` |
 |---|---|
 | finger or pointer down | `press`, 0.10 s, scales to 0.98 (a key goes down 1.5 pt) |
-| icon on press | `iconCycle`, 0.32 s ease in and out, or 0.15 s fade with Reduce Motion |
+| icon on press | `iconCycle`, 0.42 s with per-part timing, or 0.15 s fade with Reduce Motion |
 | a value changes (switch, segment, selection) | `change`, 0.17 s |
 | a sheet, menu or dock comes or goes | `surface`, 0.26 s |
 | something good happened | `delight`, 0.32 s |
 
 - Button styles and standalone `KeyCap` set `iconPressed` for their labels. `IconView` starts one cycle on the down edge. Release leaves it running and another press restarts it.
   Keep actions immediate. Icons outside controls stay still unless explicitly drawn on arrival.
-- In `Tools/icons/icons.json`, `motion` names an `IconMotion` (default `pulse`). Optional `moving` lists zero-based path indices, strokes then fills, and defaults to all paths.
-  Split a path at an absolute M to move one part independently. Run `python3 Tools/icons/generate.py` after changes.
+- In `Tools/icons/icons.json`, `motion` is an optional list of tracks. Omitting it gives the whole icon a small bounce.
+  Each track owns its `parts` (zero-based strokes then fills, all by default). Split paths at absolute M commands to animate details independently.
+  Choose a `curve` (`bounce`, `arc`, `flick`, `swing`, `step` or `draw`) and optionally a `time` interval in 0...1. Use `offset` and `pivot` in grid points,
+  `scale` as x/y factors and `angle` in degrees. The default pivot is the group's centre. Reserve `step` for rotations ending on a symmetry and `draw` for strokes.
+  Run `python3 Tools/icons/generate.py` after changes.
 - Things move from where they belong: a menu grows from its button, a sheet comes from the bottom of a phone, rows rise in order (`arrives`), an icon that is
   the subject of a screen draws itself (`DrawnIcon`), an error shakes its field once.
 - Nothing loops except waiting (`Spinner`, a `LiveDot` while reconnecting). Nothing delays the user: input works during every animation.

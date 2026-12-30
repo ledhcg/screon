@@ -4,70 +4,95 @@ extension EnvironmentValues {
     @Entry var iconPressed: Bool? = nil
 }
 
-enum IconMotion: String, Sendable {
-    case pulse, contract, expand, turn, reverse, spin, blink, draw
-    case up, down, left, right, fly, point, scroll
+/// A local clock for a group of paths. A step ends on a rotational symmetry of the artwork.
+struct IconTrack: Sendable {
+    enum Curve: String, Sendable {
+        case bounce, arc, flick, swing, step, draw
 
-    func transform(at progress: Double, anchor: CGPoint) -> CGAffineTransform {
-        let amount = sin(.pi * progress)
-        let pivot = CGAffineTransform(translationX: anchor.x, y: anchor.y)
-        func scale(_ x: Double, _ y: Double) -> CGAffineTransform {
-            pivot.scaledBy(x: x, y: y).translatedBy(x: -anchor.x, y: -anchor.y)
+        func amount(_ t: Double) -> Double {
+            func smooth(_ x: Double) -> Double { x * x * (3 - 2 * x) }
+            switch self {
+            case .bounce: return t < 0.38 ? smooth(t / 0.38) : smooth((1 - t) / 0.62)
+            case .arc: return pow(sin(.pi * t), 2)
+            case .flick:
+                if t < 0.2 { return -0.23 * smooth(t / 0.2) }
+                if t < 0.52 { return 1.23 * smooth((t - 0.2) / 0.32) - 0.23 }
+                return smooth((1 - t) / 0.48)
+            case .swing: return sin(2 * .pi * t) * (1 - t) * 1.32
+            case .step, .draw: return smooth(t)
+            }
         }
-        func rotate(_ angle: Double) -> CGAffineTransform {
-            pivot.rotated(by: angle).translatedBy(x: -anchor.x, y: -anchor.y)
+    }
+
+    let curve: Curve
+    let parts: [Int]
+    let offset, scale: CGPoint
+    var pivot: CGPoint?
+    let time: ClosedRange<Double>
+    let angle: Double
+
+    init(_ curve: Curve, parts: [Int], offset: CGPoint = .zero, scale: CGPoint = CGPoint(x: 1, y: 1),
+         pivot: CGPoint? = nil, time: ClosedRange<Double> = 0...1, angle: Double = 0) {
+        self.curve = curve
+        self.parts = parts
+        self.offset = offset
+        self.scale = scale
+        self.pivot = pivot
+        self.time = time
+        self.angle = angle
+    }
+
+    func append(_ part: Path, to path: inout Path, at progress: Double) {
+        guard progress < time.upperBound, let pivot else { return path.addPath(part) }
+        let t = max(0, progress - time.lowerBound) / (time.upperBound - time.lowerBound)
+        let amount = curve.amount(t)
+        if curve == .draw {
+            path.addPath(part.trimmedPath(from: 0, to: amount))
+            return
         }
-        switch self {
-        case .pulse: return scale(1 + 0.11 * amount, 1 + 0.11 * amount)
-        case .contract: return scale(1 - 0.2 * amount, 1 - 0.2 * amount)
-        case .expand: return scale(1 + 0.18 * amount, 1 + 0.18 * amount)
-        case .turn: return rotate(.pi / 4 * amount)
-        case .reverse: return rotate(-.pi / 5 * amount)
-        case .spin: return rotate(.pi * progress)
-        case .blink: return scale(1, 1 - 0.92 * amount)
-        case .draw: return .identity
-        case .up: return CGAffineTransform(translationX: 0, y: -2 * amount)
-        case .down: return CGAffineTransform(translationX: 0, y: 1.6 * amount)
-        case .left: return CGAffineTransform(translationX: -2 * amount, y: 0)
-        case .right: return CGAffineTransform(translationX: 2 * amount, y: 0)
-        case .fly: return CGAffineTransform(translationX: 1.8 * amount, y: -1.8 * amount)
-        case .point: return CGAffineTransform(translationX: -1.5 * amount, y: -1.5 * amount)
-        case .scroll: return CGAffineTransform(translationX: 0, y: 2 * sin(2 * .pi * progress))
-        }
+        // The rotation can advance a full step while the shape compresses and recovers.
+        let stretch = curve == .step ? Curve.arc.amount(t) : amount
+        let transform = CGAffineTransform(translationX: pivot.x + offset.x * amount, y: pivot.y + offset.y * amount)
+            .rotated(by: angle * .pi / 180 * amount)
+            .scaledBy(x: 1 + (scale.x - 1) * stretch, y: 1 + (scale.y - 1) * stretch)
+            .translatedBy(x: -pivot.x, y: -pivot.y)
+        path.addPath(part, transform: transform)
     }
 }
 
-/// Paths stay in source order so still and moving lines share a single stroke.
+/// Resolve pivots and path ownership once. Preserve source order, including the winding of fills.
 struct IconArtwork: Sendable {
-    let motion: IconMotion
-    let anchor: CGPoint
     let parts: [Path]
     let strokeCount: Int
-    let moving: Set<Int>
+    private let tracks: [IconTrack?]
 
-    init?(icon: Icon, strokes: [String], fills: [String], motion: IconMotion, moving: [Int]) {
+    init?(strokes: [String], fills: [String], motion: [IconTrack]) {
         let paths = (strokes + fills).compactMap(IconLibrary.parse)
-        guard paths.count == strokes.count + fills.count, !moving.isEmpty,
-              moving.allSatisfy(paths.indices.contains), Set(moving).count == moving.count else { return nil }
-        let bounds = moving.reduce(CGRect.null) { $0.union(paths[$1].boundingRect) }
-        anchor = icon == .gauge ? CGPoint(x: 12, y: 14.5) : CGPoint(x: bounds.midX, y: bounds.midY)
-        self.motion = motion
-        self.moving = Set(moving)
+        guard paths.count == strokes.count + fills.count, !motion.isEmpty else { return nil }
+        var tracks = [IconTrack?](repeating: nil, count: paths.count)
+        for var track in motion {
+            guard !track.parts.isEmpty, track.parts.allSatisfy(paths.indices.contains),
+                  track.time.lowerBound >= 0, track.time.lowerBound < track.time.upperBound, track.time.upperBound <= 1 else { return nil }
+            if track.pivot == nil {
+                let bounds = track.parts.reduce(CGRect.null) { $0.union(paths[$1].boundingRect) }
+                track.pivot = CGPoint(x: bounds.midX, y: bounds.midY)
+            }
+            for index in track.parts {
+                guard tracks[index] == nil, track.curve != .draw || index < strokes.count else { return nil }
+                tracks[index] = track
+            }
+        }
+        self.tracks = tracks
         parts = paths
         strokeCount = strokes.count
     }
 
     func path(fill: Bool, progress: Double) -> Path {
         var result = Path()
-        let transform = motion.transform(at: progress, anchor: anchor)
         let indices = fill ? strokeCount..<parts.count : 0..<strokeCount
         for index in indices {
-            if progress < 1, moving.contains(index) {
-                if motion == .draw {
-                    result.addPath(parts[index].trimmedPath(from: 0, to: progress))
-                } else {
-                    result.addPath(parts[index], transform: transform)
-                }
+            if progress < 1, let track = tracks[index] {
+                track.append(parts[index], to: &result, at: progress)
             } else {
                 result.addPath(parts[index])
             }
