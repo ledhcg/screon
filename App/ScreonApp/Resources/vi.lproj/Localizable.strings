@@ -357,3 +357,7 @@
 "Install the virtual microphone in Screon on your Mac first." = "Hãy cài micro ảo trong Screon trên máy Mac trước.";
 "The Mac refused the microphone. Update Screon on it, or pair again." = "Máy Mac từ chối micro. Hãy cập nhật Screon trên máy đó hoặc ghép đôi lại.";
 "The microphone stopped. Try again." = "Micro đã dừng. Hãy thử lại.";
+"Move to top" = "Đưa lên trên";
+"Move to bottom" = "Đưa xuống dưới";
+"Move to left" = "Đưa sang trái";
+"Move to right" = "Đưa sang phải";

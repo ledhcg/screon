@@ -80,6 +80,11 @@ final class SessionController {
     let console: ConsoleController
     /// This device's microphone on the Mac. Only a Mac reached through Screon on it can have one.
     let microphone = MicrophoneLink()
+    @ObservationIgnored private let video = ScreenVideo()
+    /// The picture is video from Screon on the Mac.
+    private(set) var isVideoShowing = false
+    /// Where the floating toolbar was put. Persisted between launches.
+    private(set) var toolbarPlacement: FloatingPlacement
     /// Picture quality mode, persisted between launches (`UserDefaults`).
     private(set) var qualityMode: QualityMode
     /// Briefly reconnecting to apply the new color depth (the user just changed the quality mode). Lets the banner say what is actually happening.
@@ -126,6 +131,7 @@ final class SessionController {
     static let airSpeedKey = "airSpeed"
     static let tapToDragKey = "tapToDrag"
     static let followPointerKey = "followPointerAtEdges"
+    static let toolbarPlacementKey = "toolbarEdge"
     static let threeFingerSwipesKey = "threeFingerSwipes"
 
     /// `UserDefaults` used for session settings. The debug build lets UI tests isolate it via `RFB_DEFAULTS_SUITE=<name>`, so the quality
@@ -162,6 +168,7 @@ final class SessionController {
     init(clipboard: ClipboardBridge = ClipboardBridge(pasteboard: SystemPasteboard()), defaults: UserDefaults = .standard) {
         self.clipboard = clipboard
         self.console = ConsoleController(defaults: defaults)
+        toolbarPlacement = FloatingPlacement(stored: defaults.array(forKey: Self.toolbarPlacementKey) as? [Double]) ?? .top
         self.defaults = defaults
         deviceProfile = .current
         touchMode = defaults.string(forKey: Self.touchModeKey).flatMap(TouchMode.init(storedValue:)) ?? deviceProfile.defaultTouchMode
@@ -184,6 +191,11 @@ final class SessionController {
         console.onIntents = { [weak self] intents in
             self?.sendUserInput(intents)
             self?.screenView?.pointerMovedElsewhere(intents)
+        }
+        video.onChange = { [weak self] in self?.videoChanged(isShowing: $0) }
+        video.onCursor = { [weak self] cursor in
+            self?.latestCursor = cursor
+            self?.screenView?.setCursor(cursor)
         }
         console.remoteSizeProvider = { [weak self] in self?.screenView?.remoteScreenSize ?? .zero }
         console.pointerProvider = { [weak self] in self?.screenView?.currentRemotePointer }
@@ -212,6 +224,7 @@ final class SessionController {
     /// Attach the display view. If a frame already exists, show it immediately.
     func attach(_ view: ScreonView) {
         screenView = view
+        video.attach(view)
         // User input goes through the session's ordered queue, so a "press" always reaches the Mac before its "release".
         view.onIntents = { [weak self] intents in self?.sendUserInput(intents) }
         view.motionSource = supportsAirPointer ? motionSource : nil
@@ -488,6 +501,7 @@ final class SessionController {
         console.releaseAll()
         screenView?.releaseAllInput()
         microphone.stop() // nobody should be heard from an app that is not on screen
+        video.stop() // iOS takes the hardware decoder away from an app that is not on screen
         backgroundedAt = Date()
     }
 
@@ -500,6 +514,7 @@ final class SessionController {
             if let backgroundedAt, Date().timeIntervalSince(backgroundedAt) > Self.staleAfterBackground {
                 forceReconnect()
             } else {
+                if backgroundedAt != nil { startVideo() }
                 session?.checkIsAlive() // iOS may have closed the connection while the app was away
             }
         default:
@@ -737,6 +752,7 @@ final class SessionController {
         } else {
             let interval = currentMaxFramesPerSecond.minimumUpdateInterval
             Task { await session.setMinimumUpdateInterval(interval) }
+            startVideo()
             applyServerScaling() // "best performance" enables server-side downscaling, the other modes disable it
         }
     }
@@ -744,6 +760,7 @@ final class SessionController {
     /// The statistics line with the applied configuration, for example "20 fps · 12.3 Mbit/s · decode 1.9 ms · draw 0.7 ms · 16-bit · ≤20 fps".
     var statsLine: String {
         var line = streamStats?.summary ?? String(localized: "Measuring…")
+        if isVideoShowing { line += " · video" }
         if sessionDepth == .reduced { line += " · 16 bit" }
         if let cap = currentMaxFramesPerSecond { line += " · " + String(localized: "≤\(cap) fps") }
         return line
@@ -796,7 +813,7 @@ final class SessionController {
     private func applyServerScaling() {
         guard let session, session.flavor == .apple else { return }
         let remote = CGSize(width: Double(session.serverInfo.width), height: Double(session.serverInfo.height))
-        let wanted = displayMode.serverScale(remote: remote, viewPixels: viewPixelSize)
+        let wanted = isVideoShowing ? 1 : displayMode.serverScale(remote: remote, viewPixels: viewPixelSize)
             ?? (qualityMode.prefersServerScaling ? DisplayMode.device.serverScale(remote: remote, viewPixels: viewPixelSize) : nil)
             ?? 1
         if let sent = serverScaleSent, abs(sent - wanted) < 0.002 { return }
@@ -813,6 +830,28 @@ final class SessionController {
         screenView?.touchPolicy = touchPolicy
     }
 
+    // MARK: - Video
+
+    /// A Mac with Screon on it sends its screen as video, except in "Best quality": only Screen Sharing's own pictures are free of loss.
+    private func startVideo() {
+        guard case .helper(let publicKey, let name) = request?.target, let session, qualityMode != .bestQuality else { return video.stop() }
+        video.start(
+            publicKey: publicKey, name: name, maxLongSide: qualityMode == .bestPerformance ? 1920 : 2880,
+            displaySize: CGSize(width: Double(session.serverInfo.width), height: Double(session.serverInfo.height)), on: screenView)
+    }
+
+    private func videoChanged(isShowing: Bool) {
+        isVideoShowing = isShowing
+        applyServerScaling()
+        guard let session else { return }
+        Task { await session.setPictureElsewhere(isShowing) }
+    }
+
+    func setToolbarPlacement(_ placement: FloatingPlacement) {
+        toolbarPlacement = placement
+        defaults.set(placement.stored, forKey: Self.toolbarPlacementKey)
+    }
+
     // MARK: - Receive loop
 
     private func run(_ session: RFBSession) async throws {
@@ -826,6 +865,8 @@ final class SessionController {
             ? [.zrle, .copyRect, .desktopSize]
             : [.zrle, .copyRect, .cursor, .desktopSize]
         try await session.start(encodings: encodings)
+        startVideo()
+        defer { video.stop() }
         screenView?.drawsLocalCursor = sessionDepth != .reduced
         pacing = FramePacing()
         // New session: the adaptive controller starts again from the full tier, unless the mode has a fixed cap.
@@ -883,7 +924,12 @@ final class SessionController {
                 draw: windowDraw,
                 over: now - windowStart
             )
-            if windowUpdates == 0 { pacing.resetBaseline() } // an idle screen is not stutter
+            let received = video.drainCounters()
+            if isVideoShowing {
+                measured = StreamStats.measure(
+                    updates: received.frames, wireBytes: received.bytes, decode: received.decode, draw: .zero, over: now - windowStart)
+            }
+            if windowUpdates == 0, received.frames == 0 { pacing.resetBaseline() } // an idle screen is not stutter
             measured?.pacing = pacing.drain()
             windowUpdates = 0
             windowDraw = .zero
@@ -896,7 +942,7 @@ final class SessionController {
                 if measured != nil { print("RS_STATS \(statsLine)") }
                 #endif
             }
-            if qualityMode == .adaptive, let measured, let change = governor.observe(measured) {
+            if qualityMode == .adaptive, !isVideoShowing, let measured, let change = governor.observe(measured) {
                 currentMaxFramesPerSecond = change.maxFramesPerSecond
                 await session.setMinimumUpdateInterval(change.maxFramesPerSecond.minimumUpdateInterval)
             }

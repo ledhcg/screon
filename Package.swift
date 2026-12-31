@@ -11,6 +11,7 @@ let package = Package(
         .library(name: "RemoteDisplay", targets: ["RemoteDisplay"]),
         .library(name: "InputKit", targets: ["InputKit"]),
         .library(name: "MicKit", targets: ["MicKit"]),
+        .library(name: "MirrorKit", targets: ["MirrorKit"]),
         .library(name: "MotionKit", targets: ["MotionKit"]),
         .library(name: "ConnectionKit", targets: ["ConnectionKit"]),
         .library(name: "SessionKit", targets: ["SessionKit"]),
@@ -74,6 +75,8 @@ let package = Package(
         .target(name: "CMicAudio"),
         // A device's microphone over the encrypted link: Opus, sender, receiver, capture (iOS), virtual device (macOS).
         .target(name: "MicKit", dependencies: ["CMicAudio", "RFBKit"]),
+        // The Mac's screen as hardware-encoded video beside a session: wire format and pacing. Pure.
+        .target(name: "MirrorKit", dependencies: ["RFBKit"]),
         // App Mode: wire format of the Screon link between the iPad app and the Mac helper. Pure, iOS + macOS.
         .target(name: "LinkProtocol"),
         // App Mode transport: QUIC/TLS over Network.framework, identities, pairing, resume. iOS + macOS.
@@ -85,7 +88,7 @@ let package = Package(
         ),
         // App Mode Mac side: window tracking, capture, encoding, input injection, stage. macOS only (#if os(macOS)).
         .target(
-            name: "HelperCore", dependencies: ["LinkProtocol", "LinkTransport", "Localization"],
+            name: "HelperCore", dependencies: ["LinkProtocol", "LinkTransport", "Localization", "MirrorKit", "RFBKit"],
             resources: [.process("Resources")]
         ),
         .executableTarget(
@@ -106,6 +109,7 @@ let package = Package(
         .testTarget(name: "PairingKitTests", dependencies: ["PairingKit", "RFBCrypto"]),
         .testTarget(name: "LinkKitTests", dependencies: ["LinkKit", "PairingKit", "OpticalLink", "RFBKit"]),
         .testTarget(name: "MotionKitTests", dependencies: ["MotionKit"]),
+        .testTarget(name: "MirrorKitTests", dependencies: ["MirrorKit", "HelperCore", "LinkProtocol", "RemoteDisplay", "RFBKit"]),
         .testTarget(name: "MicKitTests", dependencies: ["MicKit", "CMicAudio", "RFBKit"]),
         .testTarget(name: "RFBKitTests", dependencies: ["RFBKit", "RFBCrypto"]),
         .testTarget(name: "RemoteDisplayTests", dependencies: ["RemoteDisplay", "RFBKit", "Localization"]),

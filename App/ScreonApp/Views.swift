@@ -99,6 +99,11 @@ struct SessionView: View {
     /// Frames of the floating controls in window coordinates. The remote-screen view ignores touches landing here, so the button
     /// receives the touch instead of it being sent to the Mac.
     @State private var toolbarFrame = CGRect.zero
+    @State private var toolbarSize = CGSize.zero
+    /// The toolbar while it is held, and whether a finger is on it: the gesture state also ends when the system takes the touch away.
+    @State private var toolbarDrag: FloatingDrag?
+    @GestureState private var isToolbarHeld = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var keyBarFrame = CGRect.zero
     @State private var bannerFrame = CGRect.zero
     @State private var thumbPadFrame = CGRect.zero
@@ -127,14 +132,86 @@ struct SessionView: View {
             .map { $0.insetBy(dx: -12, dy: -12) }
     }
 
-    /// The toolbar floats at the top centre. DEBUG UI tests can move it with `SCREON_TOOLBAR_ALIGN=trailing`: XCUITest's `twoFingerTap()`
+    /// Where the toolbar is: DEBUG UI tests can put it at the right with `SCREON_TOOLBAR_ALIGN=trailing`: XCUITest's `twoFingerTap()`
     /// puts its two fingers on the vertical centre line at the very top and bottom of the screen view, and on an iPad the top finger
     /// lands on the centred toolbar, so the view never sees a second touch.
-    private static var toolbarAlignment: Alignment {
+    private var toolbarPlacement: FloatingPlacement {
         #if DEBUG
-        if ProcessInfo.processInfo.environment["SCREON_TOOLBAR_ALIGN"] == "trailing" { return .trailing }
+        if ProcessInfo.processInfo.environment["SCREON_TOOLBAR_ALIGN"] == "trailing" { return FloatingPlacement(edge: .top, along: 1) }
         #endif
-        return .center
+        return controller.toolbarPlacement
+    }
+
+    /// How the toolbar is laid out: along the top and bottom in a row, along the sides upright.
+    private struct ToolbarShape: Equatable {
+        var edge: FloatingPlacement.Edge
+        var isUpright: Bool
+        var spacing = 8.0
+    }
+
+    private func toolbarShape(in room: CGSize) -> ToolbarShape {
+        let edge = toolbarDrag?.edge ?? toolbarPlacement.edge
+        guard edge.isSide else { return ToolbarShape(edge: edge, isUpright: false) }
+        if isToolbarCollapsed { return ToolbarShape(edge: edge, isUpright: true) }
+        // Upright it is a column of round buttons. A phone on its side has less height, and with the keyboard up not enough: then it stays a row.
+        let count = showsSidebar ? 3.0 : 7.0
+        let spacing = [8.0, 2.0].first { count * Metrics.hit + (count - 1) * $0 + 12 <= room.height }
+        return ToolbarShape(edge: edge, isUpright: spacing != nil, spacing: spacing ?? 8)
+    }
+
+    /// The toolbar can be dragged to any edge, open or collapsed, and always rests against one.
+    private var floatingToolbar: some View {
+        GeometryReader { room in
+            let shape = toolbarShape(in: room.size)
+            toolbar(shape)
+                .fixedSize(horizontal: isToolbarCollapsed || shape.isUpright, vertical: true)
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { toolbarSize = $0 }
+                .claimingTouches(frame: $toolbarFrame)
+                // Before the buttons inside: a drag that begins on one moves the toolbar and presses nothing.
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: 8, coordinateSpace: .named(Self.toolbarRoom))
+                        .updating($isToolbarHeld) { _, held, _ in held = true }
+                        .onChanged { value in
+                            var drag = toolbarDrag
+                                ?? FloatingDrag(from: toolbarPlacement, at: value.startLocation, size: toolbarSize, in: room.size)
+                            drag.move(to: value.location, headingFor: value.predictedEndLocation, in: room.size)
+                            toolbarDrag = drag
+                        }
+                        .onEnded { _ in settleToolbar(in: room.size) }
+                )
+                .onChange(of: isToolbarHeld) { _, held in
+                    if !held { settleToolbar(in: room.size) }
+                }
+                .accessibilityAction(named: "Move to top") { moveToolbar(to: .top) }
+                .accessibilityAction(named: "Move to bottom") { moveToolbar(to: .bottom) }
+                .accessibilityAction(named: "Move to left") { moveToolbar(to: .left) }
+                .accessibilityAction(named: "Move to right") { moveToolbar(to: .right) }
+                .position(toolbarDrag?.center(of: toolbarSize, in: room.size) ?? toolbarPlacement.center(of: toolbarSize, in: room.size))
+                .animation(Motion.when(reduceMotion, Motion.surface), value: shape)
+                .onChange(of: shape.edge) { Haptics.selection() }
+        }
+        .coordinateSpace(.named(Self.toolbarRoom))
+        .padding(8)
+        // Beside the keys at the bottom, not over them. At the bottom itself the keys make room (`screenArea`).
+        .padding(.bottom, toolbarPlacement.edge.isSide ? bottomKeysHeight : 0)
+    }
+
+    private static let toolbarRoom = "toolbar-room"
+
+    private var bottomKeysHeight: CGFloat {
+        controller.isKeyBarVisible ? keyBarFrame.height : showsWideThumbPad ? thumbPadFrame.height : 0
+    }
+
+    private func settleToolbar(in room: CGSize) {
+        guard let drag = toolbarDrag else { return }
+        withAnimation(Motion.when(reduceMotion, Motion.surface)) {
+            controller.setToolbarPlacement(drag.settled(size: toolbarSize, in: room))
+            toolbarDrag = nil
+        }
+    }
+
+    private func moveToolbar(to edge: FloatingPlacement.Edge) {
+        controller.setToolbarPlacement(FloatingPlacement(edge: edge, along: 0.5))
     }
 
     private var isCompactWindow: Bool { DeviceProfile.isCompact(windowWidth: windowWidth) }
@@ -160,6 +237,8 @@ struct SessionView: View {
         // The Mac screen gets the status bar's room (it used to sit over the Mac menu bar); the home indicator fades while idle.
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
+        // The floating toolbar starts at the top, where iPadOS would drag the whole window instead of it.
+        .defersSystemGestures(on: .top)
         // The controls float over a black letterbox: the whole window is dark for the session, so the system's menus and alerts are too
         // (`.environment(\.colorScheme)` would only darken SwiftUI views, and a menu would open light over the dark bar).
         .preferredColorScheme(.dark)
@@ -208,8 +287,8 @@ struct SessionView: View {
                     .onTapGesture {}
             }
             VStack(spacing: 8) {
-                toolbar.claimingTouches(frame: $toolbarFrame)
-                    .frame(maxWidth: .infinity, alignment: Self.toolbarAlignment)
+                // Room for the toolbar while it is up here, so that banners appear under it.
+                if toolbarPlacement.edge == .top { Color.clear.frame(height: toolbarSize.height + 8).allowsHitTesting(false) }
                 if controller.isStatsVisible {
                     Text(controller.statsLine)
                         .type(.caption)
@@ -261,11 +340,13 @@ struct SessionView: View {
                         .padding(.bottom, 10)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
+                if toolbarPlacement.edge == .bottom { Color.clear.frame(height: toolbarSize.height + 8).allowsHitTesting(false) }
             }
             .padding(.horizontal, 12)
             .animation(Motion.surface, value: controller.clipboard.notice)
             .animation(Motion.surface, value: controller.isKeyBarVisible)
             .animation(Motion.surface, value: showsWideThumbPad)
+            floatingToolbar
             if controller.console.isConsoleModeActive, acceptsInput {
                 ConsoleOverlayView(
                     console: controller.console,
@@ -312,37 +393,52 @@ struct SessionView: View {
         return controller.isViewOnly ? String(localized: "View only") : String(localized: "Controlling")
     }
 
+    /// What the dot says, for the upright toolbar that has no room for words.
+    private var statusIcon: Icon { isReconnecting ? .refresh : controller.isViewOnly ? .eye : .pointer }
+
     @ViewBuilder
-    private var toolbar: some View {
-        if isToolbarCollapsed { collapsedToolbar } else { fullToolbar }
+    private func toolbar(_ shape: ToolbarShape) -> some View {
+        if isToolbarCollapsed { collapsedToolbar(shape) } else { fullToolbar(shape) }
     }
 
-    /// The collapsed pill: tap to bring back the full toolbar.
-    private var collapsedToolbar: some View {
-        Button {
+    /// The collapsed pill: tap to bring back the full toolbar. Its arrow points away from the edge, to where the toolbar opens.
+    private func collapsedToolbar(_ shape: ToolbarShape) -> some View {
+        let layout = shape.isUpright ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        let arrow: Icon = switch shape.edge {
+        case .top: .chevronDown
+        case .bottom: .chevronUp
+        case .left: .chevronRight
+        case .right: .chevronLeft
+        }
+        return Button {
             withAnimation(Motion.surface) { isToolbarCollapsed = false }
         } label: {
-            HStack(spacing: 8) {
+            layout {
                 LiveDot(statusPaint, isPulsing: isReconnecting)
-                Text(name).type(.caption).fontWeight(.semibold).lineLimit(1)
-                IconView(.chevronDown, size: 16, isBold: true)
+                if shape.isUpright {
+                    IconView(statusIcon, size: 20)
+                } else {
+                    Text(name).type(.caption).fontWeight(.semibold).lineLimit(1)
+                }
+                IconView(arrow, size: 16, isBold: true)
             }
             .foregroundStyle(.paint(.ink))
-            .padding(.horizontal, 14)
-            .frame(minHeight: Metrics.hit)
+            .padding(shape.isUpright ? .vertical : .horizontal, 14)
+            .frame(minWidth: Metrics.hit, minHeight: Metrics.hit)
             .dock(Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(PressableStyle())
         .accessibilityLabel("Show toolbar")
         .accessibilityValue("\(name), \(statusText)")
-        .padding(.top, 4)
     }
 
     /// The floating toolbar, laid out like Screen Sharing's: disconnect, computer name and status, common buttons, then the options menu.
     /// The keyboard and extra-keys buttons fill with the accent while they are on.
-    private var fullToolbar: some View {
-        HStack(spacing: 8) {
+    private func fullToolbar(_ shape: ToolbarShape) -> some View {
+        // One layout that changes, not two views: a drag that began on a button goes on while the toolbar turns.
+        let layout = shape.isUpright ? AnyLayout(VStackLayout(spacing: shape.spacing)) : AnyLayout(HStackLayout(spacing: shape.spacing))
+        return layout {
             // When the sidebar is showing it already has disconnect, keyboard and extra-keys: the toolbar stays compact and covers less of the Mac menu bar.
             if !showsSidebar {
                 Button { controller.disconnect() } label: { IconView(.close, isBold: true) }
@@ -353,13 +449,24 @@ struct SessionView: View {
             Button {
                 withAnimation(Motion.surface) { isToolbarCollapsed = true }
             } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(name).type(.label).lineLimit(1)
-                    Status(Text(statusText), statusPaint, isLive: isReconnecting).lineLimit(1)
+                Group {
+                    if shape.isUpright {
+                        VStack(spacing: 4) {
+                            LiveDot(statusPaint, isPulsing: isReconnecting)
+                            IconView(statusIcon, size: 20)
+                        }
+                        .foregroundStyle(.paint(.ink))
+                        .frame(width: Metrics.hit, height: Metrics.hit)
+                    } else {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(name).type(.label).lineLimit(1)
+                            Status(Text(statusText), statusPaint, isLive: isReconnecting).lineLimit(1)
+                        }
+                        .frame(maxWidth: 120, alignment: .leading)
+                        .padding(.leading, showsSidebar ? 10 : 2)
+                        .frame(minHeight: Metrics.hit)
+                    }
                 }
-                .frame(maxWidth: 120, alignment: .leading)
-                .padding(.leading, showsSidebar ? 10 : 2)
-                .frame(minHeight: Metrics.hit)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressableStyle())
@@ -393,11 +500,10 @@ struct SessionView: View {
             }
             optionsButton
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 5)
+        .padding(shape.isUpright ? .vertical : .horizontal, 6)
+        .padding(shape.isUpright ? .horizontal : .vertical, 5)
         .dock(Capsule())
         .contentShape(Capsule()) // the whole pill receives the touch, not just the icon
-        .padding(.top, 4)
     }
 
     private var acceptsInput: Bool { controller.isLive && !controller.isViewOnly }

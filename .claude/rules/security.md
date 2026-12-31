@@ -57,6 +57,13 @@ can attack the iPad, a rogue or replayed client can attack the Mac).
 - **The microphone** opens only after the person turned it on and the Mac answered, closes in the background, and shows a banner while it is on. The Mac checks the
   trust store for every microphone link and registers it, so removing a device cuts it off. The audio driver is copied into a root-only folder and its signature checked
   **on that copy** before it is moved into place; installing is started by the person on the Mac, never by a peer.
+- **The screen as video** (`LinkRequest.screenVideo`) is served only to a paired device with a running Screen Sharing session that signed in with an account
+  (`RemoteLoginWatcher` reads the server's answer as it is relayed), and ends with that session: being paired lets a device call, not look.
+  The relay cannot see *whose* login it was, so there is video only on a Mac where a single account can log in (hidden ones and root count) and without a network directory (`ScreenOwner`), and only while that account
+  has the screen. Any program can listen on port 5900 and answer "signed in" while Screen Sharing is off, so the system's own server must be running
+  and no program of this person may have a socket on that port (`ScreenSharingServer`).
+  That is evidence, not proof: only a privileged part could look up who owns the other end, and a program that already runs on the Mac could still hide it. The viewer checks every
+  length before it reads (`MirrorWire`) and refuses a video whose size is not the size of the session.
 - Keys and pairing material live in the Keychain only; never in logs, `UserDefaults`, JSON or test fixtures (tests generate
   identities per run). Link identity keys use `AfterFirstUnlockThisDeviceOnly` (a locked iPad or Mac must still reconnect);
   passwords keep `WhenUnlockedThisDeviceOnly`.

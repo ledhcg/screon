@@ -48,6 +48,8 @@ public enum LinkRequest: UInt8, Sendable {
     case appModeInvitation = 3
     /// Speak into the Mac's virtual microphone (`MicKit`).
     case microphone = 4
+    /// See the Mac's screen as video (`MirrorKit`), beside a `remoteControl` session that has signed in to the Mac.
+    case screenVideo = 5
 }
 
 enum LinkWire {

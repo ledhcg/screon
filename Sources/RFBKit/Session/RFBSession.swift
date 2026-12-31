@@ -187,6 +187,7 @@ public actor RFBSession {
     /// Queues an incremental update request on the send queue (keeping order with mouse/keys), without waiting for the write.
     /// If there is a minimum spacing and not enough time has passed since the previous request, defers it to the right moment.
     private func postUpdateRequest() {
+        guard !isPictureElsewhere else { return }
         let now = ContinuousClock.now
         var due = now
         if let minimumUpdateInterval, let lastUpdateRequest { due = max(now, lastUpdateRequest + minimumUpdateInterval) }
@@ -210,7 +211,23 @@ public actor RFBSession {
 
     private func postUpdateRequestNow() {
         pendingRequest = nil
+        guard !isPictureElsewhere else { return }
         post([.framebufferUpdateRequest(incremental: true, rect: framebuffer.bounds)])
+    }
+
+    /// The picture comes another way (video): stop asking the server for it, and ask for all of it when it is needed again.
+    /// Input, clipboard and the check for a silent server go on.
+    private var isPictureElsewhere = false
+
+    public func setPictureElsewhere(_ elsewhere: Bool) {
+        guard elsewhere != isPictureElsewhere else { return }
+        isPictureElsewhere = elsewhere
+        if elsewhere {
+            pendingRequest?.task.cancel()
+            pendingRequest = nil
+        } else {
+            post([.framebufferUpdateRequest(incremental: false, rect: framebuffer.bounds)])
+        }
     }
 
     public func requestUpdate(incremental: Bool = true) async throws {
@@ -251,7 +268,7 @@ public actor RFBSession {
         // Re-request with the new size if the server changed the screen size mid-update: the request already sent above used the old size.
         // After a resize (server-side downscaling), Apple's server sends only `DesktopSize` and then WAITS: without a full re-request the screen stays
         // black until something changes (measured with message type 8). So re-request NON-incrementally, at the new size.
-        defer { if resized, pipelinesUpdateRequests { post([.framebufferUpdateRequest(incremental: false, rect: framebuffer.bounds)]) } }
+        defer { if resized, pipelinesUpdateRequests, !isPictureElsewhere { post([.framebufferUpdateRequest(incremental: false, rect: framebuffer.bounds)]) } }
 
         for _ in 0..<rectCount {
             let rect = PixelRect(
