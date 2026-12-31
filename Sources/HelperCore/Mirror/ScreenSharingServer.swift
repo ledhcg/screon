@@ -38,7 +38,10 @@ public enum ScreenSharingServer {
         return isGenuine(path: path, user: info.pbsi_uid, parent: info.pbsi_ppid)
     }
 
-    /// A TCP socket whose own end is `port`, listening or connected, in any program of this person. Also true when one of them hides its files.
+    /// A TCP socket whose own end is `port`, listening or connected, in any program of this person. Also true when one of them cannot be read.
+    ///
+    /// Not seen: a socket handed to a program that runs as root on behalf of the person. Refusing whenever one runs would end the video with
+    /// every open Terminal window (`login`).
     static func isHeldByThisPerson(port: UInt16, among processes: [pid_t]) -> Bool {
         processes.contains { process in
             guard let owner = info(process), owner.pbsi_uid == getuid() else { return false }
@@ -47,12 +50,16 @@ public enum ScreenSharingServer {
             var files = [proc_fdinfo](repeating: proc_fdinfo(), count: max(Int(needed), 0) / entry + 64)
             let size = proc_pidinfo(process, PROC_PIDLISTFDS, 0, &files, Int32(files.count * entry))
             guard needed > 0, size > 0 else { return info(process).map { $0.pbsi_status != UInt32(SZOMB) } ?? false } // gone meanwhile: no
+            guard Int(size) / entry < files.count else { return true } // more than fitted: some were not seen
             return files.prefix(Int(size) / entry).contains { file in
                 guard file.proc_fdtype == UInt32(PROX_FDTYPE_SOCKET) else { return false }
                 var socket = socket_fdinfo()
                 let size = Int32(MemoryLayout<socket_fdinfo>.size)
-                guard proc_pidfdinfo(process, file.proc_fd, PROC_PIDFDSOCKETINFO, &socket, size) == size, socket.psi.soi_kind == SOCKINFO_TCP
-                else { return false }
+                errno = 0
+                guard proc_pidfdinfo(process, file.proc_fd, PROC_PIDFDSOCKETINFO, &socket, size) == size else {
+                    return errno != EBADF && errno != ESRCH // closed meanwhile is fine, unreadable is not
+                }
+                guard socket.psi.soi_kind == SOCKINFO_TCP else { return false }
                 return UInt16(truncatingIfNeeded: socket.psi.soi_proto.pri_tcp.tcpsi_ini.insi_lport).byteSwapped == port
             }
         }
