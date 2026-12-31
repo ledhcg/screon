@@ -80,6 +80,8 @@ final class SessionController {
     let console: ConsoleController
     /// This device's microphone on the Mac. Only a Mac reached through Screon on it can have one.
     let microphone = MicrophoneLink()
+    /// Where the floating toolbar was put. Persisted between launches.
+    private(set) var toolbarPlacement: FloatingPlacement
     /// Picture quality mode, persisted between launches (`UserDefaults`).
     private(set) var qualityMode: QualityMode
     /// Briefly reconnecting to apply the new color depth (the user just changed the quality mode). Lets the banner say what is actually happening.
@@ -126,6 +128,7 @@ final class SessionController {
     static let airSpeedKey = "airSpeed"
     static let tapToDragKey = "tapToDrag"
     static let followPointerKey = "followPointerAtEdges"
+    static let toolbarPlacementKey = "toolbarEdge"
     static let threeFingerSwipesKey = "threeFingerSwipes"
 
     /// `UserDefaults` used for session settings. The debug build lets UI tests isolate it via `RFB_DEFAULTS_SUITE=<name>`, so the quality
@@ -162,6 +165,7 @@ final class SessionController {
     init(clipboard: ClipboardBridge = ClipboardBridge(pasteboard: SystemPasteboard()), defaults: UserDefaults = .standard) {
         self.clipboard = clipboard
         self.console = ConsoleController(defaults: defaults)
+        toolbarPlacement = FloatingPlacement(stored: defaults.array(forKey: Self.toolbarPlacementKey) as? [Double]) ?? .top
         self.defaults = defaults
         deviceProfile = .current
         touchMode = defaults.string(forKey: Self.touchModeKey).flatMap(TouchMode.init(storedValue:)) ?? deviceProfile.defaultTouchMode
@@ -811,6 +815,11 @@ final class SessionController {
         touchMode = mode
         defaults.set(mode.storedValue, forKey: Self.touchModeKey)
         screenView?.touchPolicy = touchPolicy
+    }
+
+    func setToolbarPlacement(_ placement: FloatingPlacement) {
+        toolbarPlacement = placement
+        defaults.set(placement.stored, forKey: Self.toolbarPlacementKey)
     }
 
     // MARK: - Receive loop

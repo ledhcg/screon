@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The toolbar of a session goes to any edge.** Drag or throw it, open or collapsed: it always snaps to an edge, in a row at the top and bottom, upright at the
+  sides, and stays there, also next time.
 - The loading indicator now keeps its dot ahead of the ring and stays inside its frame, even in small controls.
 
 - Fix: sometimes the pointer still moved in Screon but the Mac no longer followed until you reconnected by hand. The connection had died without a word: iOS keeps

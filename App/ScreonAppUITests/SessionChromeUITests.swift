@@ -67,6 +67,60 @@ final class SessionChromeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Keyboard"].waitForExistence(timeout: 5))
     }
 
+    /// The pill and the whole toolbar go to any edge, upright at the sides. A drag that starts on a button moves the bar and presses nothing.
+    func testToolbarSnapsToEveryEdgeAndTurns() {
+        let app = connect()
+        statusButton(app, containing: "collapse").tap()
+        let pill = app.buttons["Show toolbar"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 5))
+        let screen = app.descendants(matching: .any).matching(identifier: "screon").firstMatch.frame
+        let window = app.windows.firstMatch.frame
+        func drag(_ element: XCUIElement, to x: Double, _ y: Double) {
+            let start = element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), frame = element.frame
+            let end = CGPoint(x: screen.minX + screen.width * x, y: screen.minY + screen.height * y)
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: end.x - frame.midX, dy: end.y - frame.midY)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+
+        drag(pill, to: 0.3, 0.5)
+        XCTAssertTrue(pill.exists, "a drag must not open the toolbar")
+        XCTAssertLessThan(pill.frame.minX - screen.minX, 80, "let go away from the edge, it goes to it: \(pill.frame)")
+        XCTAssertGreaterThan(pill.frame.height, pill.frame.width, "upright at the side")
+        XCTAssertEqual(pill.frame.midY, screen.midY, accuracy: 40)
+        UIShots.save(app, "session-pill-left")
+
+        pill.tap()
+        let options = app.buttons["Options"], keyboard = app.buttons["Keyboard"]
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertEqual(options.frame.midX, keyboard.frame.midX, accuracy: 2, "a column at the side")
+        XCTAssertTrue(window.contains(options.frame) && window.contains(keyboard.frame))
+        UIShots.save(app, "session-toolbar-left")
+
+        // The other side: the row it passes through in the middle does not end the drag.
+        drag(options, to: 0.9, 0.5)
+        XCTAssertGreaterThan(options.frame.midX, screen.midX)
+        XCTAssertEqual(options.frame.midX, keyboard.frame.midX, accuracy: 2)
+        XCTAssertTrue(window.contains(options.frame) && window.contains(keyboard.frame))
+        UIShots.save(app, "session-toolbar-right")
+
+        drag(options, to: 0.5, 0.95)
+        XCTAssertEqual(options.frame.midY, keyboard.frame.midY, accuracy: 2, "a row at the bottom")
+        XCTAssertGreaterThan(options.frame.midY, screen.minY + screen.height * 0.85)
+        app.buttons["Extra keys"].tap()
+        XCTAssertTrue(app.buttons["Escape"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertLessThan(app.buttons["Escape"].frame.maxY, options.frame.minY, "the keys make room for it")
+        UIShots.save(app, "session-toolbar-bottom")
+        app.buttons["Extra keys"].tap()
+
+        drag(options, to: 0.5, 0.03)
+        XCTAssertEqual(options.frame.midY, keyboard.frame.midY, accuracy: 2, "a row at the top")
+        XCTAssertLessThan(options.frame.midY, screen.minY + screen.height * 0.2)
+        options.tap()
+        XCTAssertTrue(app.buttons["Disconnect"].waitForExistence(timeout: 5), "buttons still work after a drag")
+    }
+
     func testDisconnectReturnsToTheComputerList() {
         let app = connect()
         app.buttons["Options"].tap()
