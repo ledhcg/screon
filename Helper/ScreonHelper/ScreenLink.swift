@@ -300,7 +300,8 @@ final class ScreenLink {
         defer { Task { await registry.unregister(token) } }
         guard await trust?.publicKey(forFingerprint: session.peerFingerprint) != nil else { return await session.stream.close() }
         // Whose login it was is not known here, so it must be the only one possible: see `ScreenOwner`.
-        guard isSignedIn(session.peerFingerprint), ScreenOwner.isOnlyAccount() else {
+        // And the answer "signed in" counts only from the real Screen Sharing: see `ScreenSharingServer`.
+        guard isSignedIn(session.peerFingerprint), ScreenSharingServer.isRunning(), ScreenOwner.isOnlyAccount() else {
             try? await session.stream.write(MirrorMessage.refused(.notSignedIn).wireBytes)
             return await session.stream.close()
         }
