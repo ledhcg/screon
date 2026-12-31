@@ -59,7 +59,7 @@ can attack the iPad, a rogue or replayed client can attack the Mac).
   **on that copy** before it is moved into place; installing is started by the person on the Mac, never by a peer.
 - **The screen as video** (`LinkRequest.screenVideo`) is served only to a paired device with a running Screen Sharing session that signed in with an account
   (`RemoteLoginWatcher` reads the server's answer as it is relayed), and ends with that session: being paired lets a device call, not look.
-  The relay cannot see *whose* login it was, so there is video only on a Mac with a single account and no network directory (`ScreenOwner`), and only while that account
+  The relay cannot see *whose* login it was, so there is video only on a Mac where a single account can log in (hidden ones and root count) and without a network directory (`ScreenOwner`), and only while that account
   has the screen. The viewer checks every
   length before it reads (`MirrorWire`) and refuses a video whose size is not the size of the session.
 - Keys and pairing material live in the Keychain only; never in logs, `UserDefaults`, JSON or test fixtures (tests generate

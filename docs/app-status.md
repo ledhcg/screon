@@ -746,7 +746,7 @@ the decoded picture:
 | Lengths, sizes and noise from a hostile peer are refused before anything is allocated | `WireTests` |
 | A slow line lowers the rate, a fast one is used, a dead one stops sending, pictures inside the encoder count | `PacerTests` |
 | Only an accepted account login opens the video, whatever the size of the chunks | `RemoteLoginWatcherTests` |
-| A second account or a network directory on the Mac means no video | `ScreenOwnerTests` (the rule; reading the accounts is not tested) |
+| A second account that can log in, also a hidden administrator or an enabled root, or a network directory means no video | `ScreenOwnerTests` (the rule; reading the accounts is not tested) |
 | The toolbar always rests against an edge and never leaves the screen, also after it turned, grew or the device turned; a throw goes where it was thrown | `FloatingPlacementTests` |
 | Dragged to all four edges it snaps, turns into a column at the sides and a row at the top and bottom, keeps the drag while it turns, and its buttons still work; the extra keys make room for it | `testToolbarSnapsToEveryEdgeAndTurns`, iPhone 17 Pro and 11" iPad Pro simulators (iOS 27.0), screenshots looked at (portrait, dark, English) |
 
