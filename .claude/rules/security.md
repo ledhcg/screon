@@ -61,7 +61,7 @@ can attack the iPad, a rogue or replayed client can attack the Mac).
   (`RemoteLoginWatcher` reads the server's answer as it is relayed), and ends with that session: being paired lets a device call, not look.
   The relay cannot see *whose* login it was, so there is video only on a Mac where a single account can log in (hidden ones and root count) and without a network directory (`ScreenOwner`), and only while that account
   has the screen. Any program can listen on port 5900 and answer "signed in" while Screen Sharing is off, so the system's own server must be running
-  (`ScreenSharingServer`). The viewer checks every
+  and no program of this person may have a socket on that port (`ScreenSharingServer`). The viewer checks every
   length before it reads (`MirrorWire`) and refuses a video whose size is not the size of the session.
 - Keys and pairing material live in the Keychain only; never in logs, `UserDefaults`, JSON or test fixtures (tests generate
   identities per run). Link identity keys use `AfterFirstUnlockThisDeviceOnly` (a locked iPad or Mac must still reconnect);
