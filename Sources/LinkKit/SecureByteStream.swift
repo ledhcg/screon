@@ -40,6 +40,10 @@ public final class SecureByteStream: ByteStream {
         private let inner: any ByteStream
         private var opener: SecureChannel.Opener
         private var buffer = Data()
+        /// Bytes at the front of `buffer` that have been handed out. A picture is read in many small pieces: moving the rest up each time
+        /// would copy up to 64 KiB for two bytes.
+        private var consumed = 0
+        private var available: Int { buffer.count - consumed }
         private var isDead = false
 
         init(inner: any ByteStream, opener: SecureChannel.Opener) {
@@ -49,20 +53,25 @@ public final class SecureByteStream: ByteStream {
 
         func read(exactly count: Int) async throws -> Data {
             guard count > 0 else { return Data() }
-            while buffer.count < count { try await fill() }
+            while available < count { try await fill() }
             return take(count)
         }
 
         func readSome(maxCount: Int) async throws -> Data {
             guard maxCount > 0 else { return Data() }
             // An empty record is legal and carries nothing: keep reading until there is at least one byte.
-            while buffer.isEmpty { try await fill() }
-            return take(min(maxCount, buffer.count))
+            while available == 0 { try await fill() }
+            return take(min(maxCount, available))
         }
 
         private func take(_ count: Int) -> Data {
-            let head = Data(buffer.prefix(count))
-            buffer = Data(buffer.dropFirst(count))
+            let start = buffer.startIndex + consumed
+            let head = buffer.subdata(in: start..<(start + count))
+            consumed += count
+            if consumed == buffer.count {
+                buffer.removeAll(keepingCapacity: true)
+                consumed = 0
+            }
             return head
         }
 
@@ -77,11 +86,16 @@ public final class SecureByteStream: ByteStream {
                 isDead = true
                 throw error
             }
+            if consumed > 0 {
+                buffer.removeSubrange(buffer.startIndex..<(buffer.startIndex + consumed))
+                consumed = 0
+            }
             do {
                 for record in try opener.feed(ciphertext) { buffer.append(record) }
             } catch {
                 isDead = true
                 buffer.removeAll()
+                consumed = 0
                 await inner.close()
                 throw LinkError.protocolViolation("encrypted record rejected")
             }

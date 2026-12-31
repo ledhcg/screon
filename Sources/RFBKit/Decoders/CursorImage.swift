@@ -21,6 +21,16 @@ public struct CursorImage: Equatable, Sendable {
     /// Per-dimension cap: stops a server from forcing the client to allocate a lot of memory with an absurd cursor image.
     public static let maxDimension = 1024
 
+    /// A cursor that already has its transparency. Pixels that do not fit the size make an empty image.
+    public init(width: Int, height: Int, hotspotX: Int, hotspotY: Int, premultipliedBGRA: [UInt8]) {
+        let fits = (0...Self.maxDimension).contains(width) && (0...Self.maxDimension).contains(height) && premultipliedBGRA.count == width * height * 4
+        self.width = fits ? width : 0
+        self.height = fits ? height : 0
+        self.hotspotX = hotspotX
+        self.hotspotY = hotspotY
+        bgra = fits ? premultipliedBGRA : []
+    }
+
     /// Builds from wire data: `width * height` BGRA pixels (4 bytes, in the client's pixel format)
     /// then a 1-bit-per-pixel mask, each row padded to a byte, high bit first, 1 meaning opaque.
     init(width: Int, height: Int, hotspotX: Int, hotspotY: Int, pixels: Data, mask: Data) throws {

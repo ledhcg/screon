@@ -1,5 +1,7 @@
 import Foundation
+import HelperCore
 import LinkKit
+import MirrorKit
 import Observation
 import OpticalLink
 import os
@@ -67,6 +69,19 @@ final class ScreenLink {
     }
 
     let microphone = Microphone()
+    /// Follows the login of each relayed session.
+    private final class Login: Sendable {
+        let fingerprint: Data
+        private let watcher = OSAllocatedUnfairLock(initialState: RemoteLoginWatcher())
+        init(fingerprint: Data) { self.fingerprint = fingerprint }
+        var isSignedIn: Bool { watcher.withLock { $0.isSignedIn } }
+        func saw(_ bytes: Data, fromDevice: Bool) {
+            watcher.withLock { fromDevice ? $0.fromClient(bytes) : $0.fromServer(bytes) }
+        }
+    }
+
+    @ObservationIgnored private var logins: [UUID: Login] = [:]
+    @ObservationIgnored private var videos: [Data: SecureByteStream] = [:]
     @ObservationIgnored private var host: LinkHost?
     private(set) var isStarting = false
     @ObservationIgnored private var trust: FileTrustStore?
@@ -244,6 +259,8 @@ final class ScreenLink {
         case .microphone:
             if isArriving { await finishArrival() }
             Task { await self.serveMicrophone(session) }
+        case .screenVideo:
+            Task { await self.serveVideo(session) }
         case .appModeInvitation:
             // Only a device that scanned the orb now on screen gets one. A device paired earlier cannot raise approval prompts at will.
             guard isArriving else { return await session.stream.close() }
@@ -275,6 +292,25 @@ final class ScreenLink {
         }
         await registry.unregister(token)
     }
+
+    /// The screen as video, only for a device whose owner has signed in to this Mac through Screen Sharing, and only as long as that session
+    /// lasts: being paired lets a device call, not look.
+    private func serveVideo(_ session: LinkSession) async {
+        let token = await registry.register(fingerprint: session.peerFingerprint, stream: session.stream)
+        defer { Task { await registry.unregister(token) } }
+        guard await trust?.publicKey(forFingerprint: session.peerFingerprint) != nil else { return await session.stream.close() }
+        // Whose login it was is not known here, so it must be the only one possible: see `ScreenOwner`.
+        guard isSignedIn(session.peerFingerprint), ScreenOwner.isOnlyAccount() else {
+            try? await session.stream.write(MirrorMessage.refused(.notSignedIn).wireBytes)
+            return await session.stream.close()
+        }
+        // One video for each device: a new one replaces the old.
+        await videos.updateValue(session.stream, forKey: session.peerFingerprint)?.close()
+        await ScreenCaster(source: DisplaySource()).run(over: session.stream)
+        if videos[session.peerFingerprint] === session.stream { videos[session.peerFingerprint] = nil }
+    }
+
+    private func isSignedIn(_ fingerprint: Data) -> Bool { logins.values.contains { $0.fingerprint == fingerprint && $0.isSignedIn } }
 
     // MARK: Screen Sharing sessions
 
@@ -323,8 +359,12 @@ final class ScreenLink {
         screenSharing = .on
         let entry = Session(fingerprint: session.peerFingerprint)
         sessions.append(entry)
-        await LinkRelay.run(session.stream, target)
+        let login = Login(fingerprint: session.peerFingerprint)
+        logins[entry.id] = login
+        await LinkRelay.run(session.stream, target) { login.saw($0, fromDevice: $1) }
+        logins[entry.id] = nil
         sessions.removeAll { $0.id == entry.id }
+        if !isSignedIn(session.peerFingerprint) { await videos.removeValue(forKey: session.peerFingerprint)?.close() }
     }
 
     /// Ends the Screen Sharing sessions of one device without forgetting it.

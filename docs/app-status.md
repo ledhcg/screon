@@ -727,3 +727,28 @@ nothing while input waits to be acknowledged, and nothing asked whether the serv
 
 Not yet verified: the fault itself on a real iPhone and a real Mac (it was not reproduced there, only simulated), how Apple's server answers a request for one pixel, a real dead Wi-Fi,
 and hours of use.
+
+## The Mac's screen as video, and the floating toolbar (2026-12-31)
+
+Screen Sharing sends one lossless picture for each request, which measured 25 to 30 pictures a second at best. Screon on the Mac now captures the display, encodes it in hardware
+(HEVC, low latency) and sends it over a second encrypted link; Screen Sharing keeps input and clipboard and is the fallback.
+
+Measured on one Mac with the real encoder and decoder, made-up pictures of 2560x1440 at 60 a second and a **simulated** network (`EndToEndTests`), from the start of encoding to
+the decoded picture:
+
+| Content and network | Pictures a second | Rate | Median delay |
+|---|---|---|---|
+| Scrolling text, 200 Mbit/s, 2 ms | 50 to 57 | 15 to 18 Mbit/s | 15 ms |
+| Noise that hardly compresses, 6 Mbit/s, 20 ms | 3 | 3 to 3.6 Mbit/s | 80 to 125 ms in the second half |
+
+| Verified | Evidence |
+|---|---|
+| Lengths, sizes and noise from a hostile peer are refused before anything is allocated | `WireTests` |
+| A slow line lowers the rate, a fast one is used, a dead one stops sending, pictures inside the encoder count | `PacerTests` |
+| Only an accepted account login opens the video, whatever the size of the chunks | `RemoteLoginWatcherTests` |
+| A second account or a network directory on the Mac means no video | `ScreenOwnerTests` (the rule; reading the accounts is not tested) |
+| The toolbar always rests against an edge and never leaves the screen, also after it turned, grew or the device turned; a throw goes where it was thrown | `FloatingPlacementTests` |
+| Dragged to all four edges it snaps, turns into a column at the sides and a row at the top and bottom, keeps the drag while it turns, and its buttons still work; the extra keys make room for it | `testToolbarSnapsToEveryEdgeAndTurns`, iPhone 17 Pro and 11" iPad Pro simulators (iOS 27.0), screenshots looked at (portrait, dark, English) |
+
+Not yet verified: **a real Mac and a real iPhone or iPad together**, so also capture, the change between video and Screen Sharing, the pointer's shape, the delay of capture and
+display, Wi-Fi, Tailscale, heat and battery; the upright toolbar on a phone on its side and with the keyboard up. The link is TCP: a lost packet still holds up what follows it. UDP with its own repair is not built.

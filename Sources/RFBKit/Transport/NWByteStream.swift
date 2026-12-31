@@ -9,6 +9,7 @@ extension NWParameters {
     ///   and automatic reconnection would never be triggered.
     /// - **Drop time** (12 s): keepalive only speaks while nothing is waiting to be acknowledged. Somebody who moves the pointer over a dead
     ///   network always has something waiting, and TCP would go on repeating it for minutes without a word to the app.
+    /// - **Service class**: Wi-Fi gives interactive video its turn before downloads and backups.
     /// - **`TCP_NODELAY`**: each mouse or key event is only a few bytes. Nagle's algorithm batches them while waiting for an ACK, which delays input.
     public static var rfbTCP: NWParameters {
         let tcp = NWProtocolTCP.Options()
@@ -18,7 +19,9 @@ extension NWParameters {
         tcp.keepaliveInterval = 5
         tcp.keepaliveCount = 3
         tcp.connectionDropTime = 12
-        return NWParameters(tls: nil, tcp: tcp)
+        let parameters = NWParameters(tls: nil, tcp: tcp)
+        parameters.serviceClass = .interactiveVideo
+        return parameters
     }
 }
 

@@ -217,6 +217,22 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         requestFrame()
     }
 
+    /// The Mac's screen as video, in place of the framebuffer. Coordinates stay those of the framebuffer.
+    private var video: VideoSurface?
+
+    public func displayVideo(_ pixels: CVPixelBuffer) {
+        if video == nil, let device { video = try? VideoSurface(device: device) }
+        guard video?.update(pixels) == true else { return }
+        updatesSincePresent += 1
+        requestFrame()
+    }
+
+    public func endVideo() {
+        guard video != nil else { return }
+        video = nil
+        requestFrame()
+    }
+
     /// Sets the cursor image sent by the server. Apple's server separates the cursor from the screen image, so we have to draw it ourselves.
     /// An empty image means the server hides the cursor.
     public func setCursor(_ cursor: CursorImage) {
@@ -372,7 +388,7 @@ public final class ScreonView: MTKView, MTKViewDelegate, UIGestureRecognizerDele
         let pointer = (showsRemoteCursor && drawsLocalCursor && touchMapper.hasPointer) ? touchMapper.pointer : nil
         renderer.encode(
             into: buffer, pass: pass, geometry: geometry, deviceScale: Double(view.contentScaleFactor), pointer: pointer,
-            cornerRadius: Self.pictureCornerRadius
+            cornerRadius: Self.pictureCornerRadius, video: video
         )
         buffer.present(drawable)
         buffer.commit()

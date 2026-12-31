@@ -12,6 +12,7 @@ Sources/RFBCrypto      DES, AES-ECB, MD5, 4096-bit BigUInt (Montgomery), Miller-
 Sources/RFBKit         RFB protocol: handshake, auth, Raw/CopyRect/ZRLE, cursor, session, send queue. No UIKit
 Sources/CMicAudio      C core of the microphone link: lock-free queue, jitter buffer with clock correction. Runs on audio threads
 Sources/MicKit         a device's microphone on the Mac: Opus frames, sender, receiver, capture (iOS), virtual device and driver installer (macOS)
+Sources/MirrorKit      the Mac's screen as video beside a session: wire format and pacing (capture and encoding are in HelperCore/Mirror). Pure
 Sources/RemoteDisplay  viewport geometry, Metal renderer, ScreonView (UIKit)
 Sources/MotionKit      pointing by moving a phone or a wrist (air pointer, wrist twist) and the Watch's messages. Pure; the Watch app's only package
 Sources/InputKit       keyboard/touch/pencil → RFB events. Pure logic, no UIKit

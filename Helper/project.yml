@@ -46,6 +46,8 @@ targets:
         product: DesignKit
       - package: Screon
         product: MicKit
+      - package: Screon
+        product: MirrorKit
       # The audio driver travels inside the app and is copied into the system only when the person installs it.
       - target: ScreonMicrophone
         link: false
@@ -87,7 +89,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.ledinhcuong.screon.helper
         SWIFT_VERSION: "6.0"
         MARKETING_VERSION: "0.4.0"
-        CURRENT_PROJECT_VERSION: "14"
+        CURRENT_PROJECT_VERSION: "15"
         ENABLE_USER_SCRIPT_SANDBOXING: YES
         ENABLE_APP_SANDBOX: NO
         COMBINE_HIDPI_IMAGES: YES
